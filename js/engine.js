@@ -1,7 +1,7 @@
 // Matemática, estado global, colisão e entrada bruta. Mundo = plano do chão (x,z); tela = (x, z/2).
 const G={w:0,h:0,t:0,R:620,cam:{x:0,z:0},keys:{},mouse:{x:0,y:0},stick:{x:0,y:0},touch:false,fx:[],solids:[],mobs:[],stop:0,shake:0};
 // Física: aceleração/frenagem (px/s²), giro (rad/s), buffer de comando e dash
-const PHYS={accel:1000,brake:1100,arrive:600,heading:11,turn:10,aimTurn:16,stride:64,stepAttack:14,stepCrush:20,buffer:.14,dashTime:.16,dashSpeed:1030,dashCd:2.2,crushCd:7,crushWind:.12};
+const PHYS={accel:1000,brake:1100,arrive:420,heading:11,turn:10,aimTurn:16,stride:64,stepAttack:14,stepCrush:20,buffer:.14,dashTime:.16,dashSpeed:1030,dashCd:2.2,crushCd:7,crushWind:.12};
 // Impacto: congelamento curto e micro-tremor, ambos com teto (tremor máx. ≈ ±2px)
 const hitStop=s=>{G.stop=Math.min(.07,Math.max(G.stop,s));};
 const tremor=s=>{G.shake=Math.min(.18,Math.max(G.shake,s));};

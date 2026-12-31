@@ -68,7 +68,8 @@ function glow(c,x,y,r,color,alpha=1){
 }
 // Nome e barra sobre a cabeça
 function nameplate(c,x,y,name,color,hp,max,bar){
-  c.save();c.font='900 12px Trebuchet MS';c.textAlign='center';c.lineJoin='round';c.lineWidth=3.5;c.strokeStyle='rgba(12,10,18,.9)';
+  c.save();c.translate(x,y);c.scale(1/CAMERA.zoom,1/CAMERA.zoom);x=y=0; // nome e barra com o mesmo tamanho na tela em qualquer zoom
+  c.font='900 12px Trebuchet MS';c.textAlign='center';c.lineJoin='round';c.lineWidth=3.5;c.strokeStyle='rgba(12,10,18,.9)';
   c.strokeText(name,x,y);c.fillStyle=color;c.fillText(name,x,y);
   c.fillStyle='rgba(12,10,18,.9)';c.fillRect(x-22,y+4,44,6);c.fillStyle=bar;c.fillRect(x-20.5,y+5.5,41*clamp(hp/max,0,1),3);c.restore();
 }
@@ -476,6 +477,7 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
 function drawSheet(c,sheet,anim,dir,frame,x,y,flip,tint){
   const {fw,fh,ax,ay,scale}=sheet,row=sheet.rows[anim]+(sheet.dirs[dir]??sheet.dirs.side),col=frame%sheet.frames[anim];
   const img=tint?tintSheet(sheet,tint):sheet.img,smooth=c.imageSmoothingEnabled;
+  if(sheet.ribbons){Vivid.blit(c,img,col*fw,row*fh,fw,fh,x,y,-ax*scale,-ay*scale,scale,flip,tint);return;}
   c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1);
   c.drawImage(img,col*fw,row*fh,fw,fh,-ax*scale,-ay*scale,fw*scale,fh*scale);c.restore();c.imageSmoothingEnabled=smooth;
 }
@@ -502,6 +504,7 @@ function drawSheetFlex(c,sheet,anim,dir,frame,x,y,flip,tint,fx){
     for(let u=0;u<w;){const m=flexCol(sheet,fx,u+1-pad);let n=2;while(u+n<w&&flexCol(sheet,fx,u+n+1-pad)===m)n+=2;
       q.drawImage(a,u,0,n,cut,u,m,n,cut);u+=n;}
     q.restore();}
+  if(sheet.ribbons){Vivid.blit(c,top,0,0,w,h,x,y,-(ax+pad)*scale,-(ay+pad)*scale,scale,flip,tint);return;}
   const smooth=c.imageSmoothingEnabled;c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1);
   c.drawImage(top,-(ax+pad)*scale,-(ay+pad)*scale,w*scale,h*scale);c.restore();c.imageSmoothingEnabled=smooth;
 }

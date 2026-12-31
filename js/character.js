@@ -176,8 +176,8 @@ class Hero{
       else{face=Math.atan2(t.z-this.z,t.x-this.x);if(!this.atk&&this.spin<=0&&!this.crush)this.attack();}
     }else if(this.dest){
       const dx=this.dest.x-this.x,dz=(this.dest.z-this.z)/1.4,d=Math.hypot(dx,dz);
-      if(d<4)this.dest=null;
-      else{const v=Math.min(max,Math.sqrt(2*PHYS.arrive*d));wx=dx/d*v;wz=dz/d*v;} // freia ao chegar
+      if(d<1.5)this.dest=null;
+      else{const v=Math.min(max,Math.sqrt(2*PHYS.arrive*d),d*6+14);wx=dx/d*v;wz=dz/d*v;} // freia ao chegar
     }
     if(this.dest&&Math.hypot(this.dest.x-this.x,(this.dest.z-this.z)/1.4)<50)steer(this,wx,wz,PHYS.accel,PHYS.brake,dt);
     else steerArc(this,wx,wz,dt);
@@ -261,7 +261,7 @@ class Hero{
     }
     this.blend=Math.max(0,this.blend-dt);
     const next=this.pose(),last=this.shown;
-    if(last&&(last.anim!==next.anim||last.dir!==next.dir||last.flip!==next.flip)){this.prev=last;this.blend=.08;}
+    if(last&&(last.anim!==next.anim||last.dir!==next.dir||last.flip!==next.flip)){this.prev=last;this.blendT=this.blend=last.anim==='run'&&next.anim==='idle'?.14:.08;} // parar funde um pouco mais devagar
     this.shown=next;
     for(let i=this.ghosts.length-1;i>=0;i--)if((this.ghosts[i].t+=dt)>=.32)this.ghosts.splice(i,1);
     if(dt){this.updateCape(dt);this.updateDust(dt);}
@@ -331,7 +331,9 @@ class Hero{
   split(total){const base=Math.floor(total/3),rest=total%3;return [base,base+(rest>0?1:0),base+(rest>1?1:0)];}
   // Camadas: chão (poeira, rastro, área, sombra) -> faixa -> sprite -> brilho da lâmina -> nome
   draw(c){
-    const q0=toScreen(this.x,this.z),o={x:Math.round(q0.x),y:Math.round(q0.y)},p=this.pose(),sh=this.sheet;
+    const q0=toScreen(this.x,this.z),p=this.pose(),sh=this.sheet,t=c.getTransform();
+    // encaixa no pixel físico (o mesmo critério do chão): sem tremer 1px em relação ao mapa com zoom
+    const snap=(v,off,s)=>(Math.round(off+v*s)-off)/s,o=sh.ribbons?{x:snap(q0.x,t.e,t.a),y:snap(q0.y,t.f,t.d)}:{x:Math.round(q0.x),y:Math.round(q0.y)};
     if(this.dying){this.drawDeath(c,o);return;}
     this.drawUnder(c,o);
     const behind=p.dir!=='up',life=sh.bakedBob||this.walking||this.crush||this.spin>0?0:Math.sin(G.t*2.6)*.014;
@@ -340,7 +342,7 @@ class Hero{
     c.save();c.translate(o.x,o.y);c.rotate(this.lean);c.scale(1-sq*.8,1+sq);c.translate(-o.x,-o.y);
     if(behind)this.drawSash(c);
     this.drawBladeFx(c,o,p);
-    const mix=this.prev?this.blend/.08:0; // pose anterior some por baixo da nova
+    const mix=this.prev?this.blend/(this.blendT||.08):0; // pose anterior some por baixo da nova
     if(mix>0){const q=this.prev;c.save();c.globalAlpha=mix;drawSheetFlex(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip,null,this.flex(q));c.restore();}
     if(sh.ribbons){Vivid.sim(this,p,o);Vivid.ribbons(c,this,p,o,false);}
     c.save();c.globalAlpha*=1-mix*.5;this.drawBody(c,o,p);c.restore();
@@ -387,6 +389,7 @@ class Hero{
     for(const g of this.ghosts)this.drawGhost(c,g);
     glow(c,o.x,o.y-28,54,this.boost>0?'#ffc04a':Vivid.on?'#b9dcff':'#ffe2b8',this.boost>0?.55:Vivid.on?.34:.28);
     shadow(c,o.x,o.y,21);soft(c,o.x+1,o.y,36,16);
+    if(Vivid.on)Vivid.contact(c,this,o);
   }
   // pontas da faixa vermelha: seguem a simulação (depois do respawn esperam o próximo update)
   drawSash(c){

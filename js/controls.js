@@ -17,7 +17,7 @@ const Controls={
   walkTo(sx,sy){
     if(this.hero.dying)return;
     const p=toWorld(sx,sy);collide(p,this.hero.r);
-    this.hero.dest=p;this.hero.engage=false;this.hero.stuck=0;this.marker={...p,t:0};
+    this.hero.dest=p;this.hero.engage=false;this.hero.stuck=0;this.marker={...p,t:this.drag!==null&&this.marker?this.marker.t:0,out:0}; // arrastando, o pulso não reinicia
   },
   init(canvas,hero){
     this.hero=hero;this.setTouch(matchMedia('(pointer: coarse)').matches);
@@ -56,11 +56,16 @@ const Controls={
   },
   update(dt){
     if(this.drag!==null)this.walkTo(G.mouse.x,G.mouse.y);
-    if(this.marker){this.marker.t+=dt;if(!this.hero.dest&&this.drag===null&&this.marker.t>.35)this.marker=null;}
+    const m=this.marker;
+    if(m){m.t+=dt;m.out=!this.hero.dest&&this.drag===null?m.out+dt:0;if(m.out>.22&&m.t>.35)this.marker=null;} // some em fade, não de repente
   },
   drawMarkers(c){
     const m=this.marker,h=this.hero,t=h.target;
-    if(m){const pulse=Math.max(0,1-m.t*4);ring(c,m.x,m.z,13+pulse*14,'#f2d58a',2.5);ring(c,m.x,m.z,4,'#fff',2);}
+    if(m){ // tamanho fixo na tela: discreto de perto e legível de longe
+      const k=1/CAMERA.zoom,pulse=Math.max(0,1-m.t*4),r=(10+pulse*7)*k;
+      c.save();c.globalAlpha=.9*Math.max(0,1-m.out/.22);
+      ring(c,m.x,m.z,r,'rgba(24,12,6,.6)',4*k);ring(c,m.x,m.z,r,'#ffe9c4',1.8*k);ring(c,m.x,m.z,2.6*k,'#fff7e8',2*k);c.restore();
+    }
     if(t&&t.alive){ring(c,t.x,t.z,t.r+14,h.engage?'#ff6a55':'#f2c35a',3,[16,8]);ring(c,t.x,t.z,t.r+6,'rgba(255,255,255,.5)',1.5);}
   }
 };

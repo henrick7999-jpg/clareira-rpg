@@ -85,7 +85,9 @@ function step(dt){
   Controls.update(dt);hero.update(dt);Items.update(dt);
   for(const m of G.mobs)m.update(dt,hero);
   Quest.update(hero);Stage.update(dt,hero);Zones.update(dt,hero);
-  G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);clampCam();
+  G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);
+  // perto do alvo a câmera assenta de vez, sem ficar rastejando em fração de pixel
+  if(Math.abs(G.cam.x-hero.x)<.3)G.cam.x=hero.x;if(Math.abs(G.cam.z-hero.z)<.3)G.cam.z=hero.z;clampCam();
   G.shake=Math.max(0,(G.shake||0)-dt);
   return dt;
 }

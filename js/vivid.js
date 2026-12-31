@@ -28,7 +28,7 @@ const Vivid={sheets:{m:{},f:{}},
   },
   setMode(mode){
     VISUAL.mode=mode==='classic'?'classic':'vivid';try{localStorage.setItem('visualMode',VISUAL.mode);}catch(e){}
-    hero.prev=hero.shown=null;hero.emoteT=hero.sheatheT=hero.drawT=0;this.tails=null;this.filter();
+    hero.prev=hero.shown=null;hero.emoteT=hero.sheatheT=hero.drawT=0;this.tails=null;this.filter();Warm.apply();
   },
   toggle(){this.setMode(this.on?'classic':'vivid');},
   // realce leve de cor e contraste no canvas (não lava: sobe os dois juntos)
@@ -77,18 +77,40 @@ const Vivid={sheets:{m:{},f:{}},
       c.restore();
     }
   },
+  // sombra de contato: núcleo escuro sob as botas, que abre junto com a passada
+  contact(c,h,o){
+    const rx=11+(h.walking?5*Math.abs(Math.cos(h.phase))*h.walk:0),a=c.globalAlpha;
+    c.fillStyle='#1a0c06';c.globalAlpha=a*.34;c.beginPath();c.ellipse(o.x,o.y+1,rx,4.2,0,0,7);c.fill();c.globalAlpha=a;
+  },
+  // copia o quadro ampliado em passos inteiros e reduz com suavização (sem serrilhado no zoom) e aplica a luz de recorte
+  layers:[],
+  layer(i,w,h){let k=this.layers[i];if(!k||k.width<w||k.height<h)k=this.layers[i]=sprite(w,h,()=>{});const g=k.getContext('2d');
+    g.globalCompositeOperation='source-over';g.globalAlpha=1;g.clearRect(0,0,k.width,k.height);g.imageSmoothingEnabled=false;return [k,g];},
+  blit(c,img,sx,sy,sw,sh,x,y,dx,dy,scale,flip,tint){
+    const t=c.getTransform(),S=scale*Math.hypot(t.a,t.b),n=Math.max(1,Math.min(4,Math.ceil(S-.02))),W=sw*n,H=sh*n;
+    const [art,g]=this.layer(0,W,H);g.drawImage(img,sx,sy,sw,sh,0,0,W,H);
+    if(!tint){ // luz sempre do alto/esquerda da TELA, também quando o quadro é espelhado
+      const [rim,r]=this.layer(1,W,H),side=flip?-n:n,copy=k=>r.drawImage(art,0,0,W,H,side*k,n*k,W,H);
+      r.drawImage(art,0,0,W,H,0,0,W,H);r.globalCompositeOperation='destination-out';copy(3);r.globalCompositeOperation='destination-in';copy(1);
+      r.globalCompositeOperation='source-in';r.fillStyle='#ffdfae';r.fillRect(0,0,W,H);
+      g.globalCompositeOperation='source-atop';g.globalAlpha=.42;g.drawImage(rim,0,0,W,H,0,0,W,H);
+    }
+    c.save();c.imageSmoothingEnabled=Math.abs(S-n)>.02;c.translate(x,y);if(flip)c.scale(-1,1);
+    c.drawImage(art,0,0,W,H,dx,dy,sw*scale,sh*scale);c.restore();
+  },
   // indicador discreto do tempo até embainhar, sob a barra de vida
   combatMark(c,h,x,y){
     if(!this.on||!(h.combatT>0))return;
-    c.save();c.fillStyle='rgba(12,10,18,.85)';c.fillRect(x-22,y,44,4);c.fillStyle='#ffc46b';c.fillRect(x-21,y+1,42*clamp(h.combatT/COMBAT.hold,0,1),2);c.restore();
+    c.save();c.translate(x,y-12);c.scale(1/CAMERA.zoom,1/CAMERA.zoom); // mesma escala fixa da placa de nome
+    c.fillStyle='rgba(12,10,18,.85)';c.fillRect(-22,12,44,4);c.fillStyle='#ffc46b';c.fillRect(-21,13,42*clamp(h.combatT/COMBAT.hold,0,1),2);c.restore();
   }
 };
 Vivid.filter();
 for(const g of ['m','f']){
   const {url,glow:_,...own}=HERO_VARIANTS[g],name=g==='f'?'hero_f':'hero';
-  const base={...HERO_SHEET_META,...own,ribbons:true,strideDir:{side:1,downSide:.75,upSide:.75,down:.72,up:.72}};
+  const base={...HERO_SHEET_META,...own,attackSplit:[6,5,5],slash:{...(own.slash||{size:1}),color:'#ffd9a8'},ribbons:true,strideDir:{side:1,downSide:.75,upSide:.75,down:.72,up:.72}};
   loadSheet(`assets/${name}_vivid.png`,{...base,glow:VIVID_DATA[g].combat.glow,anchors:VIVID_DATA[g].combat.anchors,
-    rows:{idle:0,run:5,attack:10,death:15,deathF:20},frames:{idle:16,run:12,attack:10,death:10,deathF:10}},s=>Vivid.sheets[g].combat=s);
+    rows:{idle:0,run:5,attack:10,death:15,deathF:20},frames:{idle:16,run:16,attack:16,death:10,deathF:10}},s=>Vivid.sheets[g].combat=s);
   loadSheet(`assets/${name}_vivid_calm.png`,{...base,anchors:VIVID_DATA[g].calm.anchors,
-    rows:{idle:0,run:5,sheathe:10,emote:15},frames:{idle:16,run:12,sheathe:8,emote:16}},s=>Vivid.sheets[g].calm=s);
+    rows:{idle:0,run:5,sheathe:10,emote:15},frames:{idle:16,run:16,sheathe:8,emote:16}},s=>Vivid.sheets[g].calm=s);
 }
