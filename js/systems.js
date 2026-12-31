@@ -21,7 +21,7 @@ const Items={
 const Poison={t:0,next:0,stacks:0,fx:0,
   apply(hero){
     if(!this.stacks)this.next=POISON.tick;
-    this.stacks=Math.min(POISON.max,this.stacks+1);this.t=POISON.dur;textFx(hero.x,hero.z,'Envenenado','#8cff5a',15);
+    const first=!this.stacks||this.stacks===0;this.stacks=Math.min(POISON.max,this.stacks+1);this.t=POISON.dur;if(first)textFx(hero.x,hero.z+150,'Envenenado','#8cff5a',14);
   },
   clear(){this.t=this.next=this.stacks=0;},
   update(dt,hero){
@@ -29,14 +29,14 @@ const Poison={t:0,next:0,stacks:0,fx:0,
     this.t-=dt;this.next-=dt;
     if((this.fx-=dt)<=0){this.fx=.09;emit(hero.x+(Math.random()-.5)*24,hero.z+(Math.random()-.5)*14,8+Math.random()*40,0,0,40+Math.random()*30,.5,'#7fe35a',2.6,'spark');}
     if(this.next<=1e-6){
-      this.next+=POISON.tick;const n=POISON.dmg*this.stacks;hero.hp-=n;textFx(hero.x,hero.z,'-'+n,'#8cff5a',17);
+      this.next+=POISON.tick;const n=POISON.dmg*this.stacks;hero.hp-=n;textFx(hero.x+38,hero.z,'-'+n,'#8cff5a',16);
       if(hero.hp<=0){hero.die();return;} // mesma morte e respawn de sempre
     }
     if(this.t<=1e-6)this.clear();
   },
   // ícone acima do nome: gota, anel com o tempo restante e número de acúmulos
   draw(c){
-    if(!this.stacks)return;const o=toScreen(hero.x,hero.z),x=o.x,y=o.y-(hero.sheet.nameY||90)-22;
+    if(!this.stacks)return;const o=toScreen(hero.x,hero.z),x=o.x-40,y=o.y-(hero.sheet.nameY||90);
     c.save();blob(c,x,y,10,10,'rgba(10,30,10,.85)',0);
     c.strokeStyle='#8cff5a';c.lineWidth=2.5;c.beginPath();c.arc(x,y,10,-1.571,-1.571+6.283*this.t/POISON.dur);c.stroke();
     poly(c,[[x,y-7],[x+5,y+1],[x+3,y+5],[x-3,y+5],[x-5,y+1]],'#6fd83c',1.5);
@@ -68,5 +68,41 @@ const Quest={
     shadow(c,g.x,g.y,11);c.save();c.shadowColor='#ffd97a';c.shadowBlur=18;
     poly(c,[[s.x-9,s.y-12],[s.x+6,s.y-13],[s.x+10,s.y-8],[s.x+9,s.y+11],[s.x-8,s.y+12]],'#f3e6c4',2);c.restore();
     c.strokeStyle='#7a5c38';c.lineWidth=1.2;for(let y=-6;y<=6;y+=4){c.beginPath();c.moveTo(s.x-5,s.y+y);c.lineTo(s.x+6,s.y+y-1);c.stroke();}
+  }
+};
+// Progressão no mapa: vença a leva -> a passagem abre -> atravesse -> próxima etapa
+const Stage={
+  name:'Clareira da Vida',n:1,state:'fight',t:0, // fight | open | leaving | arriving | done
+  // zonas: aço perto das lagoas do sul, veneno nas margens leste/oeste, fogo no norte e nos cantos
+  waves:[
+    [[Sentinel,230,-80],[Sentinel,120,420],[Oracle,-400,80],[Oracle,420,-60],[Cinder,-80,-300]],
+    [[Sentinel,260,80],[Sentinel,-180,420],[Sentinel,130,450],[Oracle,-440,270],[Oracle,430,-250],[Cinder,500,300]],
+    [[Sentinel,-260,-150],[Sentinel,300,390],[Sentinel,-110,560],[Oracle,-400,-20],[Oracle,480,100],[Cinder,-320,-390],[Cinder,250,-440]]
+  ],
+  get busy(){return this.state==='leaving'||this.state==='arriving';},
+  get total(){return this.waves.length;},
+  get cleared(){return this.state==='fight'||this.state==='arriving'?this.n-1:this.n;},
+  // troca a lista inteira (nunca acrescenta): não há como duplicar monstros
+  load(n){
+    this.n=n;
+    G.mobs=this.waves[n-1].map(([Kind,x,z])=>{const p={x,z};collide(p,30);const m=new Kind(p.x,p.z);m.noRespawn=true;return m;});
+  },
+  update(dt,hero){
+    const g=STAGE.gate;
+    if(this.state==='fight'){
+      if(G.mobs.some(m=>m.alive))return;
+      if(this.n<this.total){this.state='open';textFx(hero.x,hero.z,'Passagem aberta!','#9dffc4',22);}
+      else{this.state='done';for(const m of G.mobs)m.noRespawn=false;textFx(hero.x,hero.z,'Clareira restaurada!','#ffe08a',24);} // depois do fim, a última leva volta a renascer
+    }else if(this.state==='open'){
+      if(!hero.dying&&dist(hero,g)<g.r){this.state='leaving';this.t=0;this.settle(hero);}
+    }else if(this.state==='leaving'){
+      if((this.t+=dt)>=STAGE.fade){this.load(this.n+1);this.settle(hero);Object.assign(hero,{...SPAWN,face:-Math.PI/2,cape:null});G.cam.x=hero.x;G.cam.z=hero.z;this.state='arriving';this.t=0;}
+    }else if(this.state==='arriving'&&(this.t+=dt)>=STAGE.fade)this.state='fight';
+  },
+  // nada atravessa de uma etapa para a outra: veneno, projéteis, efeitos, alvo e ações em andamento
+  settle(hero){
+    Poison.clear();Shots.clear();G.fx.length=0;G.stop=0;G.keys={};
+    Controls.drag=null;Controls.marker=null;
+    Object.assign(hero,{target:null,engage:false,dest:null,atk:null,queued:false,dash:0,spin:0,crush:null,crushPose:0,lunge:null,vx:0,vz:0,gait:0,walking:false,ghosts:[],dust:[],prev:null,shown:null,blend:0,lean:0,sq:0,hurt:0,buf:{dash:0,skill:0,attack:0,crush:0}});
   }
 };

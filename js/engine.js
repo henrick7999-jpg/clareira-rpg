@@ -30,6 +30,8 @@ function steerArc(e,wx,wz,dt){
 const POISON={dur:5,tick:1,dmg:2,max:2};
 // Morte do herói (s): duração total até o respawn, parte animada e dissolução no fim
 const DEATH={dur:1.9,anim:1.1,fade:.45};
+// Etapas da Clareira da Vida: passagem no alto do caminho e tempo (s) de cada metade da transição
+const STAGE={fade:.55,gate:{x:0,z:-372,r:38}};
 const INK='#14161f';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const ease=t=>t*t*(3-2*t), damp=(a,b,k,dt)=>lerp(a,b,1-Math.exp(-k*dt));
@@ -39,7 +41,13 @@ const toWorld=(sx,sy)=>({x:sx-G.w/2+G.cam.x,z:(sy-G.h/2)*2+G.cam.z});
 // Mantém o corpo dentro do losango e fora dos obstáculos
 function collide(e,r){
   for(const s of G.solids){const d=dist(e,s),m=r+s.r;if(d<m&&d>0){e.x=s.x+(e.x-s.x)/d*m;e.z=s.z+(e.z-s.z)/d*m;}}
+  MAP.push(e,r);
   const k=(Math.abs(e.x)+Math.abs(e.z))/(G.R-r*1.5);if(k>1){e.x/=k;e.z/=k;}
+}
+// câmera não passa da borda do mundo; se a tela for maior que o mapa, fica centrada
+function clampCam(){
+  const z=CAMERA.zoom,lx=Math.max(0,G.R+90-G.w/2/z),lz=Math.max(0,G.R+180-G.h/z);
+  G.cam.x=clamp(G.cam.x,-lx,lx);G.cam.z=clamp(G.cam.z,-lz,lz);
 }
 // Direção manual (teclado + joystick) em coordenadas de tela, com módulo máximo 1
 function moveInput(){

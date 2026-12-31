@@ -4,8 +4,12 @@ const $=id=>document.getElementById(id);
 const resize=()=>{const d=Math.min(2,devicePixelRatio||1);G.w=innerWidth;G.h=innerHeight;cv.width=G.w*d;cv.height=G.h*d;cv.style.width=G.w+'px';cv.style.height=G.h+'px';ctx.setTransform(d,0,0,d,0,0);};
 addEventListener('resize',resize);resize();Scenery.build();
 const hero=new Hero();
-G.mobs=[new Sentinel(170,-90),new Oracle(-230,40),new Sentinel(60,260),new Cinder(-60,-280),new Oracle(310,20)];
+Stage.load(1);
 Controls.init(cv,hero);
+// durante a transição de etapa os comandos são ignorados (fase de captura: chega antes dos outros ouvintes)
+for(const ev of ['keydown','pointerdown'])addEventListener(ev,e=>{if(Stage.busy){e.preventDefault();e.stopImmediatePropagation();}},true);
+// etapa atual, discreta, logo abaixo do título da missão (aparece mesmo com a missão recolhida)
+$('questHead').insertAdjacentHTML('afterend','<div id="stage" style="margin-top:4px;font-size:11px;color:#cfd8e8"></div>');
 
 // ícones desenhados em canvas, sem arquivos externos
 const ICONS={
@@ -49,6 +53,10 @@ function ui(){
   set('attrs',JSON.stringify([hero.attr,hero.points]),el=>{
     el.innerHTML=`<small>Pontos: ${hero.points}</small>`+Object.entries(hero.attr).map(([k,v])=>`<div><span>${k} ${v}</span><button data-k="${k}" ${hero.points?'':'disabled'}>+</button></div>`).join('');});
   set('genderBtn',hero.gender,el=>{el.textContent=hero.gender==='f'?'♀ Feminino':'♂ Masculino';});
+  const left=G.mobs.filter(m=>m.alive).length,done=Stage.state==='done';
+  set('stage',[Stage.n,Stage.state,left].join(),el=>{
+    el.textContent=done?`${Stage.name} · concluída`:Stage.state==='open'?`Etapa ${Stage.n}/${Stage.total} · passagem aberta ▲`:`${Stage.name} · ${Stage.n}/${Stage.total} · restam ${left}`;
+    el.style.color=done?'#ffe08a':Stage.state==='open'?'#9dffc4':'#cfd8e8';});
   const t=hero.target;
   set('target',t?[t.name,t.hp].join():'',el=>{
     el.hidden=!t;if(t)el.innerHTML=`<header><small>Nv ${t.lvl}</small><strong>${t.name}</strong></header>`+bar('hp',t.hp,t.max,`${Math.max(0,t.hp)}/${t.max}`);});
@@ -69,10 +77,11 @@ let prev=performance.now();
 function step(dt){
   if(G.stop>0){G.stop-=dt;dt=0;} // hit-stop
   G.t+=dt;
+  if(Stage.busy){Stage.update(dt,hero);return dt;} // mundo parado: nada de dano, recarga ou veneno no meio da troca
   Controls.update(dt);hero.update(dt);Items.update(dt);
   for(const m of G.mobs)m.update(dt,hero);
-  Quest.update(hero);
-  G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);
+  Quest.update(hero);Stage.update(dt,hero);
+  G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);clampCam();
   G.shake=Math.max(0,(G.shake||0)-dt);
   return dt;
 }
@@ -84,10 +93,17 @@ function draw(dt){
   Controls.drawMarkers(ctx);
   const list=Scenery.props.map(p=>({z:p.z,f:()=>Scenery.drawProp(ctx,p,hero)}));
   list.push({z:hero.z,f:()=>hero.draw(ctx)});
+  list.push({z:STAGE.gate.z,f:()=>Scenery.drawGate(ctx)});
   for(const m of G.mobs)list.push({z:m.z,f:()=>m.draw(ctx)});
   if(Quest.page)list.push({z:Quest.page.z,f:()=>Quest.drawPage(ctx)});
   list.sort((a,b)=>a.z-b.z).forEach(o=>o.f());
   drawFx(ctx,dt);Scenery.drawMotes(ctx);ctx.restore();
+  if(Stage.busy){ // escurece, troca de etapa no escuro e volta
+    const k=clamp(Stage.t/STAGE.fade,0,1),a=Stage.state==='leaving'?k:1-k;
+    ctx.save();ctx.globalAlpha=a;ctx.fillStyle='#0b0f1a';ctx.fillRect(0,0,G.w,G.h);
+    ctx.fillStyle='#ffe9a8';ctx.textAlign='center';ctx.font='900 26px Trebuchet MS';
+    ctx.fillText('Etapa '+(Stage.state==='leaving'?Stage.n+1:Stage.n),G.w/2,G.h/2);ctx.restore();
+  }
 }
 function frame(now){
   const dt=step(Math.min(.05,(now-prev)/1000));prev=now;

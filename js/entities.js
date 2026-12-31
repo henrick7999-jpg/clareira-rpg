@@ -1,3 +1,7 @@
+// Arte opcional dos monstros: grade de quadros 64x64 com os pés em (32,58), olhando para a direita.
+// Linhas: 0 parado, 1 andando, 2 preparando, 3 golpe, 4 recuperando (linha ausente usa a 0). Colunas: quadros da animação.
+const MOB_ART={w:64,h:64,ax:32,ay:58,rows:{idle:0,chase:1,wind:2,strike:3,rest:4},fps:{idle:5,chase:9,wind:8,strike:14,rest:6}};
+for(const key of ['melee','venom','fire'])ASSETS.load('mob_'+key,`assets/mobs/${key}.png`);
 // Monstros: ocioso -> perseguir -> preparar (telegraph) -> golpear -> recuperar
 class Monster{
   constructor(x,z,cfg){Object.assign(this,cfg);this.home={x,z};this.spawn();}
@@ -21,11 +25,11 @@ class Monster{
   look_(p){if(Math.abs(p.x-this.x)>8)this.face=p.x<this.x?-1:1;}
   walk(p,v){const l=dist(this,p);if(l>6){this.wx=(p.x-this.x)/l*v;this.wz=(p.z-this.z)/l*v;this.look_(p);}}
   update(dt,hero){
-    if(!this.alive){if((this.t-=dt)<=0&&dist(this.home,hero)>120)this.spawn();return;}
+    if(!this.alive){if(!this.noRespawn&&(this.t-=dt)<=0&&dist(this.home,hero)>120)this.spawn();return;}
     this.t+=dt;this.hurt-=dt;this.broken-=dt;this.sq=damp(this.sq,0,11,dt);
     this.x+=this.kx*dt;this.z+=this.kz*dt;const slow=Math.exp(-11*dt);this.kx*=slow;this.kz*=slow;
     const d=hero.dying?Infinity:dist(this,hero);this.wx=this.wz=0; // herói caído não é alvo
-    if(this.state==='idle'){if(d<this.sight||this.provoked)this.set('chase');else this.walk(this.home,50);}
+    if(this.state==='idle'){if(d<this.sight||this.provoked)this.set('chase');else this.walk(this.patrol(),38);} // sem alvo: ronda em volta do ponto de origem
     else if(this.state==='chase'){
       if(d>380){this.provoked=false;this.set('idle');}
       else if(this.keep&&d<this.keep){this.walk({x:this.x*2-hero.x,z:this.z*2-hero.z},this.pace*.8);this.look_(hero);} // atirador recua
@@ -58,20 +62,33 @@ class Monster{
     this.gaitK=damp(this.gaitK,Math.min(1,v/this.pace),10,dt);this.lean=damp(this.lean,clamp(this.vx/this.pace,-1,1)*.08,8,dt);
   }
   during(){}
+  patrol(){const a=G.t*.35+this.home.x*.013+this.home.z*.007;return {x:this.home.x+Math.cos(a)*62,z:this.home.z+Math.sin(a)*44};}
+  // PNG quando existir; senão, o desenho por código de cada monstro
+  paint(c){
+    const img=ASSETS.img['mob_'+this.art],{w,h,ax,ay,rows,fps}=MOB_ART;
+    if(!img||img.width<w||img.height<h)return this.body(c);
+    let row=rows[this.state]||0;if((row+1)*h>img.height)row=0;
+    const n=Math.floor(img.width/w),once=this.state==='wind'||this.state==='strike';
+    // preparo e golpe tocam uma vez; andar segue a distância percorrida (sem patinar)
+    const i=once?Math.min(n-1,Math.floor(this.t*fps[this.state])):this.state==='chase'?Math.floor(this.phase/6.283*n)%n:Math.floor((this.state==='rest'?this.t:G.t)*fps[this.state])%n;
+    const o=toScreen(this.x,this.z),k=this.scale;
+    c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(o.x),Math.round(o.y));if(this.face<0)c.scale(-1,1);
+    c.drawImage(img,i*w,row*h,w,h,-ax*k,-ay*k,w*k,h*k);c.restore();
+  }
   // clique/toque na silhueta
   hitTest(sx,sy){const o=toScreen(this.x,this.z);return this.alive&&Math.abs(sx-o.x)<this.r+14&&sy>o.y-this.height&&sy<o.y+18;}
   draw(c){
     if(!this.alive)return;
     const o=toScreen(this.x,this.z);
-    shadow(c,o.x,o.y,this.r*1.45);
+    shadow(c,o.x,o.y,this.r*1.45,1.22);
     // recuo/esticão em torno dos pés e leve inclinação no sentido do movimento
     c.save();c.translate(o.x,o.y);c.rotate(this.lean);c.scale(1-this.sq*.8,1+this.sq);c.translate(-o.x,-o.y);
     if(this.hurt>0){ // silhueta branca: pinta só o que o monstro desenhou
       const k=this.layer||(this.layer=sprite(240,200,()=>{})),g=k.getContext('2d');
-      g.clearRect(0,0,240,200);g.save();g.translate(120-o.x,165-o.y);this.body(g);g.restore();
+      g.clearRect(0,0,240,200);g.save();g.translate(120-o.x,165-o.y);this.paint(g);g.restore();
       g.globalCompositeOperation='source-atop';g.fillStyle='rgba(255,255,255,.9)';g.fillRect(0,0,240,200);g.globalCompositeOperation='source-over';
       c.drawImage(k,o.x-120,o.y-165);
-    }else this.body(c);
+    }else this.paint(c);
     c.restore();
     if(this.broken>0){ // armadura reduzida: anel tracejado e ícone, piscando no fim
       const a=this.broken<1&&Math.sin(G.t*20)<0?.35:1;
@@ -124,7 +141,7 @@ function bone(c,a,b,d,wide,color){limb(c,[{x:a[0],y:a[1]},{x:b[0],y:b[1]},{x:d[0
 
 // Sentinela Corrompida: carapaça de obsidiana, chifres e cutelo; investe e corta
 class Sentinel extends Monster{
-  constructor(x,z){super(x,z,{name:'Sentinela Corrompida',lvl:2,max:70,r:20,weight:1,height:86,sight:180,range:105,pace:110,accel:520,windup:.55,recover:.8,xp:40,dmg:9});}
+  constructor(x,z){super(x,z,{art:'melee',scale:1.75,name:'Sentinela Corrompida',lvl:2,max:70,r:20,weight:1,height:86,sight:180,range:105,pace:110,accel:520,windup:.55,recover:.8,xp:40,dmg:9});}
   aimAt(hero){this.mark={x:this.x,z:this.z,a:Math.atan2(hero.z-this.z,hero.x-this.x),len:130,w:26,hit:false};}
   release(){this.vx=this.vz=0;const m=this.mark;slashFx(m.x+Math.cos(m.a)*55,m.z+Math.sin(m.a)*55,m.a,58,false,'#ff9a3c');}
   during(dt){
@@ -169,7 +186,7 @@ class Sentinel extends Monster{
 
 // Oráculo Víbora: manto fechado, serpentes e cajado; cospe veneno à distância
 class Oracle extends Monster{
-  constructor(x,z){super(x,z,{name:'Oráculo Víbora',lvl:3,max:90,r:18,weight:.9,height:92,sight:200,range:185,keep:95,pace:84,accel:360,windup:.75,recover:1.5,xp:55,dmg:4});}
+  constructor(x,z){super(x,z,{art:'venom',scale:1.75,name:'Oráculo Víbora',lvl:3,max:90,r:18,weight:.9,height:92,sight:200,range:185,keep:95,pace:84,accel:360,windup:.75,recover:1.5,xp:55,dmg:4});}
   aimAt(hero){const a=Math.atan2(hero.z-this.z,hero.x-this.x);this.mark={x:this.x,z:this.z,a,len:240,w:11};}
   release(hero){const m=this.mark;this.vx=this.vz=0;Shots.add({kind:'venom',x:m.x+Math.cos(m.a)*18,z:m.z+Math.sin(m.a)*18,a:m.a,len:m.len,speed:390,from:44,to:24,arc:0,dmg:this.dmg});}
   telegraph(c){const m=this.mark;if(m&&this.state==='wind')teleLane(c,m.x,m.z,m.a,m.len,m.w,this.t/this.windup);}
@@ -204,7 +221,11 @@ class Oracle extends Monster{
 
 // Bruto de Cinzas: corcunda de braços longos; conjura uma bola de fogo na área marcada
 class Cinder extends Monster{
-  constructor(x,z){super(x,z,{name:'Bruto de Cinzas',lvl:4,max:170,r:30,weight:.35,height:100,sight:220,range:230,keep:90,pace:58,accel:200,windup:1.1,recover:1.6,xp:90,dmg:18,area:58});}
+  constructor(x,z){super(x,z,{art:'fire',scale:2,name:'Bruto de Cinzas',lvl:4,max:170,r:30,weight:.35,height:100,sight:220,range:230,keep:90,pace:58,accel:200,windup:1.1,recover:1.6,xp:90,dmg:18,area:58});}
+  draw(c){
+    if(this.alive){const o=toScreen(this.x,this.z);c.save();c.translate(o.x,o.y);c.scale(1,.5);glow(c,0,0,64,'#ff6a1a',.34+.08*Math.sin(G.t*6)+(this.state==='wind'?.25:0));c.restore();}
+    super.draw(c);
+  }
   aimAt(hero){this.mark={x:hero.x,z:hero.z};}
   release(){
     const m=this.mark,x=this.x+this.face*14,z=this.z,len=Math.hypot(m.x-x,m.z-z)||1;this.vx=this.vz=0;
