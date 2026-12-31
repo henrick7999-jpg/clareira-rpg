@@ -10,7 +10,7 @@ class Hero{
   constructor(){Object.assign(this,{...SPAWN,r:16,face:Math.PI/2,walk:0,phase:0,atk:null,queued:false,combo:0,comboT:0,cd:0,spin:0,hurt:0,
     target:null,engage:false,dest:null,stuck:0,dash:0,dashCd:0,dashDir:null,ghosts:[],ghostT:0,boost:0,vx:0,vz:0,aimA:Math.PI/2,buf:{dash:0,skill:0,attack:0,crush:0},
     crush:null,crushCd:0,crushPose:0,sq:0,lean:0,moving:false,shown:null,prev:null,blend:0,running:false,spark:0,gait:0,lunge:null,pvx:0,
-    body:{torso:0,tv:0,drag:0,dv:0,step:.7,dir:1,on:1,v:0,face:Math.PI/2},still:0,wish:false,
+    body:{torso:0,tv:0,drag:0,dv:0,step:.7,dir:1,on:1,v:0,face:Math.PI/2},still:0,wish:false,combatT:0,sheatheT:0,drawT:0,emoteT:0,
     dust:[],dying:null,gender:savedGender(),level:1,xp:0,points:0,stamina:100,attr:{STR:5,DEX:5,CON:5,INT:5,WIT:5}});this.hp=this.maxHp;}
   get maxHp(){return 50+this.attr.CON*10;}
   get damage(){return (6+this.attr.STR*2)*(this.boost>0?1.35:1);}
@@ -22,6 +22,17 @@ class Hero{
   spend(k){if(this.points>0){this.points--;this.attr[k]++;if(k==='CON')this.hp+=10;}}
   gainXp(n){this.xp+=n;while(this.xp>=this.nextXp){this.xp-=this.nextXp;this.level++;this.points+=3;this.hp=this.maxHp;textFx(this.x,this.z,'Nível '+this.level,'#e8c46a',24);}}
   strike(m,base,push){const crit=Math.random()<.1+(this.attr.DEX-5)*.01;m.damage(Math.round(base*(crit?1.75:1)),this,crit,push);}
+  // estado de combate (só visual): atacar, apanhar ou usar habilidade renova os 5 s
+  enterCombat(hit){
+    const armed=this.combatT>0;this.combatT=COMBAT.hold;this.emoteT=this.sheatheT=0;
+    if(!armed){this.prev=this.shown=null;if(hit)this.drawT=COMBAT.draw;} // saque animado só quando não é ataque
+  }
+  updateStance(dt){
+    this.drawT=Math.max(0,this.drawT-dt);this.sheatheT=Math.max(0,this.sheatheT-dt);this.emoteT=Math.max(0,this.emoteT-dt);
+    if(this.walking||this.dash>0)this.emoteT=this.sheatheT=0;
+    if(this.atk||this.crush||this.crushPose>0||this.spin>0)this.combatT=COMBAT.hold;
+    else if(this.combatT>0&&!(this.engage&&this.target)&&(this.combatT-=dt)<=0){this.combatT=0;this.sheatheT=this.walking?0:COMBAT.sheathe;this.prev=this.shown=null;}
+  }
   // só define a direção desejada; o corpo gira até ela com velocidade angular limitada
   aim(){
     const t=this.target;
@@ -31,6 +42,7 @@ class Hero{
   }
   attack(){
     if(this.dying)return;
+    this.enterCombat();
     // apertado cedo demais (dash ou início do giro): guarda e solta assim que puder
     if(this.dash>0||this.crush||this.spin>SPIN-.14){this.buf.attack=PHYS.buffer;return;}
     this.spin=0;
@@ -60,6 +72,7 @@ class Hero{
   // corta a caminhada por clique (inclusive o arrasto com o botão preso)
   cancelWalk(){this.dest=null;this.stuck=0;this.vx*=.35;this.vz*=.35;Controls.drag=null;Controls.marker=null;}
   doSkill(){
+    this.enterCombat();
     if(this.engage&&this.target&&dist(this,this.target)>this.reach(this.target))this.engage=false;
     this.cancelWalk();
     this.cd=this.cooldown;this.spin=SPIN;this.crushPose=0;this.lunge=null;this.atk=null;this.queued=false;this.comboT=.8; // a sequência continua depois do giro
@@ -70,6 +83,7 @@ class Hero{
   }
   // Armor Crush: antecipação curta, golpe descendente, onda de choque e armadura marcada como rachada (só visual)
   doCrush(){
+    this.enterCombat();
     let t=this.target;
     if(!t||!t.alive||dist(this,t)>190)t=G.mobs.filter(m=>m.alive&&dist(this,m)<150).sort((a,b)=>dist(this,a)-dist(this,b))[0];
     if(t)this.aimA=Math.atan2(t.z-this.z,t.x-this.x);else this.aim();
@@ -98,6 +112,7 @@ class Hero{
   takeHit(n,src){
     if(this.dying)return;
     if(this.dash>0){textFx(this.x,this.z,'Esquiva','#9fe4ff');return;}
+    this.enterCombat(true);
     this.hp-=n;this.hurt=.2;this.sq=-.07;textFx(this.x,this.z,'-'+n,'#ff7468',22);tremor(.12);
     if(this.hp<=0)this.die(src);
   }
@@ -107,7 +122,7 @@ class Hero{
     let anim='death'; // de costas, virado para quem bateu; golpe pelas costas derruba de bruços
     if(src){const a=Math.atan2(src.z-this.z,src.x-this.x);
       if(Math.cos(a-this.face)>=-.2)this.face=a;else{anim='deathF';this.face=a+Math.PI;}}
-    Object.assign(this,{hp:0,dying:{t:0,anim},target:null,engage:false,dest:null,atk:null,queued:false,dash:0,spin:0,crush:null,crushPose:0,lunge:null,vx:0,vz:0,gait:0,walk:0,walking:false,sq:0,lean:0,ghosts:[],prev:null,blend:0,hurt:.2,buf:{dash:0,skill:0,attack:0,crush:0}});
+    Object.assign(this,{hp:0,dying:{t:0,anim},target:null,engage:false,dest:null,atk:null,queued:false,dash:0,spin:0,crush:null,crushPose:0,lunge:null,vx:0,vz:0,gait:0,walk:0,walking:false,sq:0,lean:0,ghosts:[],prev:null,blend:0,hurt:.2,combatT:0,sheatheT:0,drawT:0,emoteT:0,buf:{dash:0,skill:0,attack:0,crush:0}});
     Controls.drag=null;Controls.marker=null;tremor(.14);
     for(const m of G.mobs)m.calm();
   }
@@ -132,7 +147,7 @@ class Hero{
   }
   finishDeath(){
     this.dying=null;
-    Object.assign(this,{...SPAWN,hp:this.maxHp,target:null,engage:false,dest:null,atk:null,queued:false,dash:0,boost:0,cape:null,vx:0,vz:0,ghosts:[],buf:{dash:0,skill:0,attack:0,crush:0},crush:null,crushPose:0,shown:null,prev:null,blend:0,running:false,lean:0,sq:0,gait:0,lunge:null,pvx:0});
+    Object.assign(this,{...SPAWN,hp:this.maxHp,target:null,engage:false,dest:null,atk:null,queued:false,dash:0,boost:0,cape:null,vx:0,vz:0,ghosts:[],buf:{dash:0,skill:0,attack:0,crush:0},crush:null,crushPose:0,shown:null,prev:null,blend:0,running:false,lean:0,sq:0,gait:0,lunge:null,pvx:0,combatT:0,sheatheT:0,drawT:0,emoteT:0});
     for(const m of G.mobs)m.calm();
     textFx(this.x,this.z,'Você renasceu','#fff',22);
   }
@@ -223,6 +238,7 @@ class Hero{
     if(walking){if(!this.walking)this.phase=Math.PI/2; // sai já em passada
       this.phase+=this.gait*dt*6.283/(PHYS.stride*b.step*b.dir*(this.sheet.stride||1));}
     this.walking=walking;
+    this.updateStance(dt);
     if(this.crush&&(this.crush.t+=dt)>=PHYS.crushWind)this.crushImpact();
     // squash & stretch volta a 1 sozinho; inclinação segue a velocidade
     if(!this.moving&&speed>60){this.moving=true;this.sq=.06;}else if(speed<20)this.moving=false;
@@ -309,7 +325,7 @@ class Hero{
     else if(this.spin>0){face+=(1-this.spin/SPIN)*6.283;anim='attack';frame=part(1,0);}
     else if(this.atk){const [w,s,r]=COMBO[this.atk.i].t.map(v=>v/this.speed),t=this.atk.t;anim='attack';frame=t<w?part(0,t/w):t<w+s?part(1,(t-w)/s):part(2,(t-w-s)/r);}
     else if(this.walking){anim='run';frame=Math.floor(this.phase/6.283*n.run)%n.run;}
-    return {anim,frame,...facing(face,this.spin>0?null:this.shown,sh.dirs)};
+    return Vivid.pose(this,{anim,frame,...facing(face,this.spin>0?null:this.shown,sh.dirs)});
   }
   // divide os quadros de ataque em três trechos; a sobra vai para o corte e depois para a recuperação
   split(total){const base=Math.floor(total/3),rest=total%3;return [base,base+(rest>0?1:0),base+(rest>1?1:0)];}
@@ -326,11 +342,14 @@ class Hero{
     this.drawBladeFx(c,o,p);
     const mix=this.prev?this.blend/.08:0; // pose anterior some por baixo da nova
     if(mix>0){const q=this.prev;c.save();c.globalAlpha=mix;drawSheetFlex(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip,null,this.flex(q));c.restore();}
+    if(sh.ribbons){Vivid.sim(this,p,o);Vivid.ribbons(c,this,p,o,false);}
     c.save();c.globalAlpha*=1-mix*.5;this.drawBody(c,o,p);c.restore();
+    if(sh.ribbons)Vivid.ribbons(c,this,p,o,true);
     if(this.hurt>0){c.save();c.globalAlpha=clamp(this.hurt*4,0,.85);this.drawBody(c,o,p,'#ffffff');c.restore();}
     if(!behind)this.drawSash(c);
     c.restore();
     nameplate(c,o.x,o.y-(sh.nameY||78),'Vigia','#ffe08a',this.hp,this.maxHp,'#6fe08a');
+    Vivid.combatMark(c,this,o.x,o.y-(sh.nameY||78)+12);
   }
   // correndo: tronco e cabeça sobem e descem 2px sobre as pernas (vale para qualquer folha, inclusive PNG)
   drawBody(c,o,p,tint){
@@ -366,7 +385,7 @@ class Hero{
     if(this.spin>0){const k=this.spin/SPIN;c.globalAlpha=k;blob(c,o.x,o.y,112,56,'rgba(143,235,255,.20)',0);ring(c,this.x,this.z,112,'#b8f2ff',2.5);c.globalAlpha=1;}
     if(this.crush){const q=this.crushPoint();areaCue(c,q.x,q.z,60,this.crush.t/PHYS.crushWind);}
     for(const g of this.ghosts)this.drawGhost(c,g);
-    glow(c,o.x,o.y-28,54,this.boost>0?'#ffc04a':'#ffe2b8',this.boost>0?.55:.28);
+    glow(c,o.x,o.y-28,54,this.boost>0?'#ffc04a':Vivid.on?'#b9dcff':'#ffe2b8',this.boost>0?.55:Vivid.on?.34:.28);
     shadow(c,o.x,o.y,21);soft(c,o.x+1,o.y,36,16);
   }
   // pontas da faixa vermelha: seguem a simulação (depois do respawn esperam o próximo update)

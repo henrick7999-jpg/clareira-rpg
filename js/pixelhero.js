@@ -102,7 +102,7 @@ function shadePixels(c,w,h){
 }
 // uma folha por variante; sem o PNG feminino, a variante feminina usa a folha masculina
 const HERO_SHEETS={m:buildHeroSheet()};
-Object.defineProperty(Hero.prototype,'sheet',{get(){return HERO_SHEETS[this.gender]||HERO_SHEETS.m;}});
+Object.defineProperty(Hero.prototype,'sheet',{get(){return (typeof Vivid!=='undefined'&&Vivid.sheet(this))||HERO_SHEETS[this.gender]||HERO_SHEETS.m;}}); // vivid.js entra antes do clássico quando ligado
 // Layout de assets/hero.png e hero_f.png (2048x3200, quadros de 128x128): 5 direções por animação, diagonais e lado olhando para a direita.
 // noSash: a faixa já está no PNG. bakedBob: respiração e sobe-e-desce já vêm nos quadros. glow: [meio, ponta e mão] da lâmina.
 // As linhas de morte (15 a 24) são opcionais: um PNG externo com só 15 linhas continua valendo. Sem PNG, segue a arte gerada acima.
