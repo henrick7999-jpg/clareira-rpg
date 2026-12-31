@@ -1,8 +1,9 @@
 // Monstros: ocioso -> perseguir -> preparar (telegraph) -> golpear -> recuperar
 class Monster{
   constructor(x,z,cfg){Object.assign(this,cfg);this.home={x,z};this.spawn();}
-  spawn(){Object.assign(this,this.home,{hp:this.max,alive:true,state:'idle',t:0,hurt:0,face:1,look:1,provoked:false,sq:0,broken:0,kx:0,kz:0,vx:0,vz:0,wx:0,wz:0,mark:null});}
-  calm(){if(this.alive){this.provoked=false;this.mark=null;this.set('idle');this.hp=this.max;}}
+  spawn(){Object.assign(this,this.home,{hp:this.max,alive:true,state:'idle',t:0,hurt:0,face:1,look:1,provoked:false,sq:0,broken:0,kx:0,kz:0,vx:0,vz:0,wx:0,wz:0,mark:null,phase:0,gaitK:0,lean:0});}
+  calm(){Poison.clear();Shots.clear(); // chamado quando o herói morre
+    if(this.alive){this.provoked=false;this.mark=null;this.set('idle');this.hp=this.max;}}
   // lado desenhado: o giro passa pelos valores intermediários em vez de espelhar de uma vez
   get side(){return Math.abs(this.look)<.25?(this.look<0?-.25:.25):this.look;}
   set(s){this.state=s;this.t=0;}
@@ -23,11 +24,13 @@ class Monster{
     if(!this.alive){if((this.t-=dt)<=0&&dist(this.home,hero)>120)this.spawn();return;}
     this.t+=dt;this.hurt-=dt;this.broken-=dt;this.sq=damp(this.sq,0,11,dt);
     this.x+=this.kx*dt;this.z+=this.kz*dt;const slow=Math.exp(-11*dt);this.kx*=slow;this.kz*=slow;
-    const d=dist(this,hero);this.wx=this.wz=0;
+    const d=hero.dying?Infinity:dist(this,hero);this.wx=this.wz=0; // herói caído não é alvo
     if(this.state==='idle'){if(d<this.sight||this.provoked)this.set('chase');else this.walk(this.home,50);}
     else if(this.state==='chase'){
-      if(d>380){this.provoked=false;this.set('idle');}else if(d<this.range){this.look_(hero);this.set('wind');this.aimAt(hero);}else this.walk(hero,this.pace);
-    }else if(this.state==='wind'){if(this.t>=this.windup){this.set('strike');this.sq=.08;this.release(hero);}}
+      if(d>380){this.provoked=false;this.set('idle');}
+      else if(this.keep&&d<this.keep){this.walk({x:this.x*2-hero.x,z:this.z*2-hero.z},this.pace*.8);this.look_(hero);} // atirador recua
+      else if(d<this.range){this.look_(hero);this.set('wind');this.sq=-.06;this.aimAt(hero);}else this.walk(hero,this.pace);
+    }else if(this.state==='wind'){if(this.t>=this.windup){this.set('strike');this.sq=.1;this.release(hero);}}
     else if(this.state==='strike'){this.during(dt);if(this.t>.22){this.mark=null;this.set('rest');}}
     else if(this.t>this.recover)this.set('chase');
     // separação antecipada: quem anda abre espaço e cerca o herói em vez de formar um bolo
@@ -50,6 +53,9 @@ class Monster{
       if(rx*ux+rz*uz>0){const side=rz*ux-rx*uz<0?-1:1;this.x-=uz*side*110*dt;this.z+=ux*side*110*dt;}
     }
     collide(this,this.r);
+    // passada pela distância andada e inclinação que acompanha a velocidade, sem trancos
+    const v=Math.hypot(this.vx,this.vz);this.phase+=v*dt*6.283/52;
+    this.gaitK=damp(this.gaitK,Math.min(1,v/this.pace),10,dt);this.lean=damp(this.lean,clamp(this.vx/this.pace,-1,1)*.08,8,dt);
   }
   during(){}
   // clique/toque na silhueta
@@ -57,8 +63,9 @@ class Monster{
   draw(c){
     if(!this.alive)return;
     const o=toScreen(this.x,this.z);
+    shadow(c,o.x,o.y,this.r*1.45);
     // recuo/esticão em torno dos pés e leve inclinação no sentido do movimento
-    c.save();c.translate(o.x,o.y);c.rotate(clamp(this.vx/this.pace,-1,1)*.06);c.scale(1-this.sq*.8,1+this.sq);c.translate(-o.x,-o.y);
+    c.save();c.translate(o.x,o.y);c.rotate(this.lean);c.scale(1-this.sq*.8,1+this.sq);c.translate(-o.x,-o.y);
     if(this.hurt>0){ // silhueta branca: pinta só o que o monstro desenhou
       const k=this.layer||(this.layer=sprite(240,200,()=>{})),g=k.getContext('2d');
       g.clearRect(0,0,240,200);g.save();g.translate(120-o.x,165-o.y);this.body(g);g.restore();
@@ -78,73 +85,162 @@ class Monster{
     if(this.state==='wind'){c.font='900 22px Trebuchet MS';c.textAlign='center';c.lineWidth=5;c.strokeStyle=INK;c.strokeText('!',o.x,by-16);c.fillStyle='#ffb83d';c.fillText('!',o.x,by-16);}
   }
 }
-// Espreitador: fera baixa e veloz; investida em linha reta (aviso curto)
-class Stalker extends Monster{
-  constructor(x,z){super(x,z,{name:'Espreitador de Espinhos',lvl:2,max:70,r:20,weight:1,height:66,sight:180,range:105,pace:115,accel:520,windup:.65,recover:.8,xp:40,dmg:9});}
-  aimAt(hero){this.mark={x:this.x,z:this.z,a:Math.atan2(hero.z-this.z,hero.x-this.x),len:135,w:26,hit:false};}
-  release(){this.vx=this.vz=0;}
+// --- Projéteis (veneno e fogo): lista curta, limpa quando o herói morre ---
+const Shots={list:[],
+  add(s){if(this.list.length>=12)this.list.shift();this.list.push({...s,d:0,spark:0});},
+  clear(){this.list.length=0;},
+  update(dt,hero){
+    for(const s of [...this.list]){
+      if(!this.list.includes(s))continue; // o herói morreu neste quadro e a lista foi limpa
+      s.d+=s.speed*dt;const k=Math.min(1,s.d/s.len),x=s.x+Math.cos(s.a)*s.len*k,z=s.z+Math.sin(s.a)*s.len*k;
+      s.px=x;s.pz=z;s.h=s.from+(s.to-s.from)*k+Math.sin(k*Math.PI)*s.arc;
+      if(dt&&(s.spark-=dt)<=0){s.spark=.03;emit(x,z,s.h,(Math.random()-.5)*40,(Math.random()-.5)*40,20+Math.random()*30,.3,s.kind==='fire'?(Math.random()<.5?'#ffb347':'#ff6a3a'):'#7fe35a',s.kind==='fire'?3:2.5,'spark');}
+      const drop=()=>{const i=this.list.indexOf(s);if(i>=0)this.list.splice(i,1);};
+      if(s.kind==='venom'){ // acerta no caminho
+        if(Math.hypot(hero.x-x,hero.z-z)<hero.r+9){drop();spray(x,z,24,10,140,'#9dff6a',2.5,'spark',200);const dodged=hero.dash>0;hero.takeHit(s.dmg,{x:x-Math.cos(s.a)*30,z:z-Math.sin(s.a)*30});if(!dodged&&!hero.dying)Poison.apply(hero);}
+        else if(k>=1){drop();spray(x,z,4,6,70,'#7fe35a',2,'spark',200);}
+      }else if(k>=1){ // bola de fogo explode no ponto marcado
+        drop();shockFx(x,z,s.area);flashFx(x,z,8,34,'#ffb347');spray(x,z,8,26,230,'#ffb347',3,'spark',260,150);spray(x,z,6,12,150,'#ff5a2a',3.5,'shard',420,190);tremor(.12);
+        if(Math.hypot(hero.x-x,hero.z-z)<s.area+hero.r*.4)hero.takeHit(s.dmg,{x:s.x,z:s.z});
+      }
+    }
+  },
+  drawGround(c){
+    for(const s of this.list){
+      if(s.kind==='fire')teleCircle(c,s.x+Math.cos(s.a)*s.len,s.z+Math.sin(s.a)*s.len,s.area,.75+.25*Math.min(1,s.d/s.len));
+      if(s.px!==undefined){const o=toScreen(s.px,s.pz);soft(c,o.x,o.y,26,13);}
+    }
+  },
+  draw(c){
+    for(const s of this.list){
+      if(s.px===undefined)continue;const p=toScreen(s.px,s.pz,s.h),fire=s.kind==='fire',r=fire?9:5.5;
+      glow(c,p.x,p.y,fire?34:20,fire?'#ff8a30':'#6fe04a',.9);
+      blob(c,p.x,p.y,r,r,fire?'#ff7a2a':'#59c23a',2);blob(c,p.x-r*.25,p.y-r*.3,r*.5,r*.45,fire?'#ffe27a':'#d9ffb0',0);
+    }
+  }
+};
+// membros em duas partes, com contorno (usado pelos três monstros)
+function bone(c,a,b,d,wide,color){limb(c,[{x:a[0],y:a[1]},{x:b[0],y:b[1]},{x:d[0],y:d[1]}],wide,color);}
+
+// Sentinela Corrompida: carapaça de obsidiana, chifres e cutelo; investe e corta
+class Sentinel extends Monster{
+  constructor(x,z){super(x,z,{name:'Sentinela Corrompida',lvl:2,max:70,r:20,weight:1,height:86,sight:180,range:105,pace:110,accel:520,windup:.55,recover:.8,xp:40,dmg:9});}
+  aimAt(hero){this.mark={x:this.x,z:this.z,a:Math.atan2(hero.z-this.z,hero.x-this.x),len:130,w:26,hit:false};}
+  release(){this.vx=this.vz=0;const m=this.mark;slashFx(m.x+Math.cos(m.a)*55,m.z+Math.sin(m.a)*55,m.a,58,false,'#ff9a3c');}
   during(dt){
     const m=this.mark;if(!m)return;
-    // investida: arranca rápido e desacelera
-    const v=1000*Math.max(0,1-this.t/.22);
-    this.x+=Math.cos(m.a)*v*dt;this.z+=Math.sin(m.a)*v*dt;
-    // acerta só quem está dentro da faixa desenhada, quando a fera passa
+    // investida curta: arranca rápido e desacelera
+    const v=940*Math.max(0,1-this.t/.22);this.x+=Math.cos(m.a)*v*dt;this.z+=Math.sin(m.a)*v*dt;
     const dx=hero.x-m.x,dz=hero.z-m.z,along=dx*Math.cos(m.a)+dz*Math.sin(m.a),off=Math.abs(dz*Math.cos(m.a)-dx*Math.sin(m.a));
     const here=(this.x-m.x)*Math.cos(m.a)+(this.z-m.z)*Math.sin(m.a);
-    if(!m.hit&&off<m.w+hero.r*.4&&along>-hero.r&&Math.abs(along-here)<this.r+hero.r){m.hit=true;hero.takeHit(this.dmg);}
+    if(!m.hit&&off<m.w+hero.r*.4&&along>-hero.r&&Math.abs(along-here)<this.r+hero.r+8){m.hit=true;hero.takeHit(this.dmg,this);}
   }
-  telegraph(c){
-    const m=this.mark;if(m&&this.state==='wind')teleLane(c,m.x,m.z,m.a,m.len,m.w,this.t/this.windup);
-  }
+  telegraph(c){const m=this.mark;if(m&&this.state==='wind')teleLane(c,m.x,m.z,m.a,m.len,m.w,this.t/this.windup);}
   body(c){
-    const o=toScreen(this.x,this.z),s=this.state,f=this.side,run=s==='chase'?G.t*14:0;
-    const low=s==='wind'?9*ease(Math.min(1,this.t/.3)):0,y=o.y+low*.4,bx=o.x-(s==='wind'?f*7:0),by=y-25+low+Math.sin(G.t*3)*1.2;
-    const P=(x,yy)=>[bx+x*f,by+yy];
-    shadow(c,o.x,o.y,28);
-    for(const [x,ph,col] of [[-17,0,'#2c1830'],[13,2,'#2c1830'],[-11,3.1,'#5a2c50'],[19,5,'#5a2c50']]){
-      const sw=run?Math.sin(run+ph)*8:0,lift=run?Math.max(0,Math.cos(run+ph))*6:0;
-      limb(c,[{x:bx+x*f,y:by+4},{x:bx+(x-5+sw*.4)*f,y:by+13},{x:bx+(x+sw)*f,y:y-lift}],4,col);}
-    limb(c,[{x:bx-22*f,y:by-3},{x:bx-36*f,y:by-12+Math.sin(G.t*6)*3},{x:bx-42*f,y:by-26}],4,'#5a2c50');
-    for(const [x,h] of [[-18,13],[-7,19],[5,17],[15,11]]){const up=s==='wind'?1.5:1;poly(c,[P(x-6,-8),P(x-9,-8-h*up),P(x+5,-9)],'#ffc46a',2);}
-    poly(c,[P(-26,-2),P(-17,-12),P(8,-15),P(22,-8),P(20,7),P(-6,9),P(-22,7)],'#7a3558');
-    poly(c,[P(-20,-7),P(-12,-11),P(8,-13),P(16,-9),P(-2,-5)],'#a85070',0);
-    poly(c,[P(16,-11),P(21,-25),P(27,-13),P(42,-4),P(39,3),P(27,6),P(17,2)],'#8a3d5e');
-    poly(c,[P(29,3),P(39,2),P(35,s==='idle'?5:10),P(28,7)],'#d9d2bd',1.5);
-    const eye=s==='wind'||s==='strike'?'#ff5a3c':'#f2d04e';
-    c.save();c.shadowColor=eye;c.shadowBlur=s==='wind'?14:5;blob(c,bx+30*f,by-6,3.2,2.4,eye,1);c.restore();
+    const o=toScreen(this.x,this.z),s=this.state,f=this.side,m=this.gaitK,w=Math.sin(this.phase);
+    const up=s==='wind'?ease(Math.min(1,this.t/.3)):0,cut=s==='strike'?Math.min(1,this.t/.1):0,rest=s==='rest'?1-Math.min(1,this.t/.5):0;
+    const bob=-Math.abs(Math.cos(this.phase))*3*m+Math.sin(G.t*2.4)*.8;
+    const P=(x,y)=>[o.x+x*f,o.y+y],T=(x,y)=>P(x+cut*8-up*4,y+bob+cut*4);
+    for(const [dir,col] of [[-1,'#2a2835'],[1,'#3c3a4a']]){ // pernas
+      const step=w*dir*11*m,lift=Math.max(0,Math.cos(this.phase)*dir)*7*m,foot=P(dir*8+step,-3-lift);
+      bone(c,P(dir*5,-30+bob),P(dir*13+step*.5,-18-lift*.6),foot,7,col);
+      poly(c,[[foot[0]-5*f,foot[1]+3],[foot[0]+2*f,foot[1]-4],[foot[0]+10*f,foot[1]+3]],'#15141d',2);}
+    bone(c,T(-14,-52),T(-24,-38),T(-18,-24-w*4*m),7,'#2a2835'); // braço de trás
+    poly(c,[T(-13,-28),T(-21,-52),T(-8,-64),T(12,-62),T(19,-48),T(10,-28)],'#454354');
+    poly(c,[T(-17,-52),T(-8,-64),T(12,-62),T(4,-51)],'#6c6a80',0);
+    poly(c,[T(-8,-28),T(0,-42),T(9,-28),T(1,-20)],'#2a2835',2);
+    for(const [x0,y0,x1,y1] of [[-9,-50,-2,-40],[-2,-40,-7,-33],[7,-55,11,-44]])stroke(c,'#ffb13a',1.6,T(x0,y0),...T((x0+x1)/2+2,(y0+y1)/2),...T(x1,y1));
+    for(const x of [-15,14])poly(c,[T(x-9,-52),T(x-6,-64),T(x+1,-70),T(x+8,-62),T(x+9,-51)],'#5a586c');
+    // elmo com chifres curvos
+    poly(c,[T(-2,-62),T(-1,-75),T(8,-80),T(17,-73),T(15,-62),T(7,-58)],'#56546a');
+    for(const [x,k] of [[1,-1],[13,1]])poly(c,[T(x,-75),T(x+k*9,-82),T(x+k*7,-94),T(x+k*4,-83),T(x-k*2,-78)],'#d8ccb0',2);
+    const eye=s==='wind'||s==='strike'?'#ff4a32':'#ffb13a';
+    for(const x of [7,13])blob(c,...T(x,-69),2,1.6,eye,0);
+    // cutelo: sobe no preparo e desce no corte
+    const ang=cut?-1.5+2.4*cut:rest?.9:.55-up*2.2,hand=T(20+cut*4-up*12,-36-up*24+cut*12+rest*8);
+    bone(c,T(13,-52),T(22-up*6,-42-up*14),hand,8,'#4b495c');
+    const dx=Math.cos(ang),dy=Math.sin(ang),B=(u,v)=>[hand[0]+(dx*u-dy*v)*f,hand[1]+dy*u+dx*v];
+    poly(c,[B(-9,0),B(2,0)],'#6a3c28',4);
+    poly(c,[B(2,-4),B(12,-4),B(16,-8),B(36,-6),B(42,2),B(30,5),B(3,4)],'#9aa0b4',2);
+    stroke(c,'#e8ecf8',2,B(6,2),...B(22,3),...B(36,1));
+    blob(c,...hand,4.5,4.5,'#2a2835',2);
   }
 }
-// Colosso: torre de pedra e musgo; esmaga uma área marcada no chão por 1,2s
-class Colossus extends Monster{
-  constructor(x,z){super(x,z,{name:'Colosso das Ruínas',lvl:4,max:170,r:30,weight:.35,height:104,sight:170,range:130,pace:62,accel:200,windup:1.2,recover:1.3,xp:90,dmg:18,area:82});}
-  aimAt(hero){this.mark={x:hero.x,z:hero.z};}
-  release(hero){
-    const m=this.mark;burstFx(m.x,m.z,this.area,'#8d93a8');tremor(.18);this.vx=this.vz=0;
-    if(dist(hero,m)<this.area+hero.r*.4)hero.takeHit(this.dmg);
-  }
-  telegraph(c){
-    const m=this.mark;if(m&&this.state==='wind')teleCircle(c,m.x,m.z,this.area,this.t/this.windup);
-  }
+
+// Oráculo Víbora: manto fechado, serpentes e cajado; cospe veneno à distância
+class Oracle extends Monster{
+  constructor(x,z){super(x,z,{name:'Oráculo Víbora',lvl:3,max:90,r:18,weight:.9,height:92,sight:200,range:185,keep:95,pace:84,accel:360,windup:.75,recover:1.5,xp:55,dmg:4});}
+  aimAt(hero){const a=Math.atan2(hero.z-this.z,hero.x-this.x);this.mark={x:this.x,z:this.z,a,len:240,w:11};}
+  release(hero){const m=this.mark;this.vx=this.vz=0;Shots.add({kind:'venom',x:m.x+Math.cos(m.a)*18,z:m.z+Math.sin(m.a)*18,a:m.a,len:m.len,speed:390,from:44,to:24,arc:0,dmg:this.dmg});}
+  telegraph(c){const m=this.mark;if(m&&this.state==='wind')teleLane(c,m.x,m.z,m.a,m.len,m.w,this.t/this.windup);}
   body(c){
-    const o=toScreen(this.x,this.z),s=this.state,f=this.side;
-    const up=s==='wind'?ease(Math.min(1,this.t/.45)):0,down=s==='strike'?1:0;
-    const step=s==='chase'?Math.sin(G.t*6)*4:0,y=o.y+Math.abs(step)*-.5,by=y-down*-7+Math.sin(G.t*2)*1.2-up*5;
-    shadow(c,o.x,o.y,40);
-    for(const k of [-1,1])poly(c,[[o.x+k*8,by-30],[o.x+k*25,by-28],[o.x+k*27,o.y+(k*step)*.6],[o.x+k*7,o.y+(k*step)*.6]],'#584a70');
-    poly(c,[[o.x-22,by-27],[o.x-36,by-66],[o.x-14,by-82],[o.x+16,by-84],[o.x+36,by-64],[o.x+22,by-27]],'#7d6a94');
-    poly(c,[[o.x-34,by-65],[o.x-14,by-82],[o.x+16,by-84],[o.x+2,by-66]],'#b09cc6',0);
-    poly(c,[[o.x+14,by-32],[o.x+36,by-64],[o.x+22,by-27]],'#584a70',0);
-    for(const [x,yy,rx] of [[-24,-72,13],[22,-74,11],[8,-83,9]])blob(c,o.x+x,by+yy,rx,6,'#a040c8',2);
-    const core=up?'#ff7a45':'#6fe3c8';c.save();c.shadowColor=core;c.shadowBlur=6+up*18;
-    poly(c,[[o.x+f*4,by-60],[o.x+f*4+8,by-50],[o.x+f*4,by-38],[o.x+f*4-8,by-50]],core,2);c.restore();
-    poly(c,[[o.x+f*8-12,by-74],[o.x+f*8-8,by-92],[o.x+f*8+10,by-92],[o.x+f*8+13,by-74],[o.x+f*8,by-68]],'#937eaa');
-    for(const k of [-1,1])blob(c,o.x+f*11+k*5,by-81,2.4,1.8,core,0);
-    // braços: sobem no preparo, batem no chão no golpe
-    for(const k of [-1,1]){
-      const sh={x:o.x+k*32,y:by-64},hand={x:o.x+k*(44-up*18)+down*f*14,y:by-24-up*82+down*18};
-      limb(c,[sh,{x:(sh.x+hand.x)/2+k*9,y:(sh.y+hand.y)/2},hand],11,'#6c5a84');
-      blob(c,hand.x,hand.y,14,13,'#937eaa');blob(c,hand.x-4,hand.y-5,6,4,'#d0bce4',0);
-      poly(c,[[sh.x-11,sh.y+4],[sh.x-6,sh.y-15],[sh.x+k*9,sh.y-22],[sh.x+11,sh.y-6],[sh.x+8,sh.y+6]],'#937eaa');
-    }
+    const o=toScreen(this.x,this.z),s=this.state,f=this.side,m=this.gaitK;
+    const up=s==='wind'?ease(Math.min(1,this.t/.5)):0,spit=s==='strike'?1:0;
+    const bob=Math.sin(G.t*2.2)*1.5-Math.abs(Math.sin(this.phase))*2*m,sway=Math.sin(this.phase)*4*m+Math.sin(G.t*1.6)*1.5;
+    const P=(x,y)=>[o.x+x*f,o.y+y],T=(x,y)=>P(x+spit*5,y+bob);
+    poly(c,[T(-9,-52),P(-19-sway,-1),P(-8,1),P(0,-4),P(9,1),P(18-sway*.5,-1),T(10,-52)],'#1f5c5a'); // manto até o chão
+    poly(c,[T(-2,-50),T(5,-50),P(9-sway*.5,-3),P(1,-6),P(-5-sway*.5,-3)],'#17403f',1.5);
+    stroke(c,'#d9a84a',2.2,P(-17-sway,-3),...P(0,-8),...P(16-sway*.5,-3));
+    poly(c,[T(-11,-52),T(-7,-66),T(8,-66),T(12,-52),T(0,-44)],'#2a7a70');
+    stroke(c,'#d9a84a',2,T(-8,-63),...T(1,-50),...T(9,-63));
+    // serpentes saindo das costas e do capuz
+    for(const [bx,by,tx,ty,ph] of [[-7,-64,-27,-78,0],[-3,-72,-15,-96,2],[8,-70,22,-92,4]]){
+      const hiss=up*6,wx=Math.sin(G.t*3+ph)*4,wy=Math.cos(G.t*2.6+ph)*3,head=T(tx+wx+(tx>0?hiss:-hiss)*.5,ty+wy-hiss);
+      stroke(c,INK,8,T(bx,by),...T(bx+(tx-bx)*.9,by-6+wy),...head);stroke(c,'#63a34a',5,T(bx,by),...T(bx+(tx-bx)*.9,by-6+wy),...head);
+      blob(c,...head,5,4,'#7cc058',2);blob(c,head[0]+2*f,head[1]-1,1.4,1.4,'#ffe05a',0);
+      if(up>.3)stroke(c,'#e0405a',1.4,[head[0]+4*f,head[1]+1],head[0]+8*f,head[1]+2,head[0]+10*f,head[1]-1);}
+    // capuz e máscara
+    poly(c,[T(-10,-64),T(-9,-78),T(0,-86),T(10,-78),T(11,-64),T(0,-60)],'#17403f');
+    poly(c,[T(-1,-76),T(8,-75),T(7,-66),T(3,-62),T(-1,-66)],'#e8ddc4',2);
+    for(const x of [2,6])blob(c,...T(x,-71),1.3,1.8,up||spit?'#8cff4a':'#2a5a2a',0);
+    // braço e cajado com orbe
+    const hand=T(16+up*2,-40-up*14),top=T(20+up*3,-70-up*18+spit*8);
+    bone(c,T(7,-58),T(15,-48-up*6),hand,6,'#2a7a70');
+    stroke(c,INK,6,P(19,-2),...hand,...top);stroke(c,'#7a5236',3.5,P(19,-2),...hand,...top);
+    blob(c,...hand,3.5,3.5,'#e8ddc4',1.5);
+    glow(c,...top,14+up*20,'#6fe04a',.55+up*.45);blob(c,...top,5.5+up*2,5.5+up*2,'#63c43c',2);blob(c,top[0]-1.5,top[1]-2,2,2,'#e4ffc4',0);
+  }
+}
+
+// Bruto de Cinzas: corcunda de braços longos; conjura uma bola de fogo na área marcada
+class Cinder extends Monster{
+  constructor(x,z){super(x,z,{name:'Bruto de Cinzas',lvl:4,max:170,r:30,weight:.35,height:100,sight:220,range:230,keep:90,pace:58,accel:200,windup:1.1,recover:1.6,xp:90,dmg:18,area:58});}
+  aimAt(hero){this.mark={x:hero.x,z:hero.z};}
+  release(){
+    const m=this.mark,x=this.x+this.face*14,z=this.z,len=Math.hypot(m.x-x,m.z-z)||1;this.vx=this.vz=0;
+    Shots.add({kind:'fire',x,z,a:Math.atan2(m.z-z,m.x-x),len,speed:Math.max(260,len/.6),from:96,to:4,arc:40,area:this.area,dmg:this.dmg});
+  }
+  telegraph(c){const m=this.mark;if(m&&this.state==='wind')teleCircle(c,m.x,m.z,this.area,this.t/this.windup*.75);}
+  body(c){
+    const o=toScreen(this.x,this.z),s=this.state,f=this.side,m=this.gaitK,w=Math.sin(this.phase);
+    const up=s==='wind'?ease(Math.min(1,this.t/.6)):0,cast=s==='strike'?1:0;
+    const bob=-Math.abs(Math.cos(this.phase))*3*m+Math.sin(G.t*1.8)*1.4;
+    const P=(x,y)=>[o.x+x*f,o.y+y],T=(x,y)=>P(x+cast*7-up*3,y+bob+cast*4-up*4);
+    const heat=.55+.45*Math.sin(G.t*4);
+    for(const [dir,col] of [[-1,'#2b2226'],[1,'#3d3034']]){ // pernas curtas
+      const step=w*dir*8*m,lift=Math.max(0,Math.cos(this.phase)*dir)*5*m,foot=P(dir*13+step,-3-lift);
+      bone(c,P(dir*9,-30+bob),P(dir*17+step*.4,-17-lift*.5),foot,10,col);
+      blob(c,foot[0]+3*f,foot[1],9,5,'#241c20',2);}
+    // braço de trás, comprido até o chão
+    bone(c,T(-20,-60),T(-34+w*5*m,-34-up*30),T(-30+w*11*m+up*26,-8-up*74),11,'#2b2226');
+    // corcunda com chamas
+    for(const [x,y,h,ph] of [[-20,-68,17,0],[-8,-78,22,2],[6,-76,15,4]]){const t=Math.sin(G.t*9+ph)*3;
+      poly(c,[T(x-7,y+4),T(x-3+t,y-h),T(x+2,y-h*.4),T(x+6+t*.5,y-h*.8),T(x+8,y+5)],'#ff6a2a',1.5);
+      poly(c,[T(x-3,y+2),T(x+t*.5,y-h*.55),T(x+4,y+3)],'#ffd15a',0);}
+    poly(c,[T(-16,-28),T(-30,-50),T(-24,-72),T(-6,-82),T(18,-72),T(27,-52),T(16,-30),T(2,-24)],'#4a3a3e');
+    poly(c,[T(-26,-66),T(-8,-80),T(16,-71),T(-2,-64)],'#6d565a',0);
+    const lava=`rgba(255,${120+Math.round(80*heat)},50,1)`;
+    for(const [a,b,d] of [[[-19,-60],[-10,-50],[-14,-38]],[[-10,-50],[3,-55],[10,-46]],[[3,-55],[0,-68],[8,-72]],[[10,-46],[8,-36],[14,-32]]])stroke(c,lava,2.6,T(...a),...T(...b),...T(...d));
+    // cabeça baixa e à frente
+    poly(c,[T(10,-66),T(16,-76),T(28,-74),T(34,-64),T(30,-55),T(17,-55)],'#5a464a');
+    poly(c,[T(20,-61),T(33,-61),T(29,-55),T(21,-55)],'#2b2226',1.5);
+    for(const x of [22,29])blob(c,...T(x,-67),2.2,1.6,'#ffd15a',0);
+    // braço da frente: ergue a bola de fogo
+    const hand=T(32+w*-10*m-up*14+cast*14,-9-up*82+cast*30);
+    bone(c,T(20,-58),T(40-w*5*m,-34-up*30),hand,12,'#4a3a3e');
+    blob(c,...hand,10,9,'#5a464a');
+    for(const k of [-5,1,7])stroke(c,'#e8d8c0',2,[hand[0]+k*f,hand[1]+6],hand[0]+(k+2)*f,hand[1]+10,hand[0]+(k+5)*f,hand[1]+11);
+    if(up>.05){const x=hand[0],y=hand[1]-10-up*4,r=3+up*9+Math.sin(G.t*30);
+      glow(c,x,y,20+up*34,'#ff8a30',.9);blob(c,x,y,r,r,'#ff7a2a',2);blob(c,x-r*.2,y-r*.25,r*.5,r*.5,'#ffe27a',0);}
   }
 }

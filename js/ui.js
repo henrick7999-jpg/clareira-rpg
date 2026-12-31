@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const resize=()=>{const d=Math.min(2,devicePixelRatio||1);G.w=innerWidth;G.h=innerHeight;cv.width=G.w*d;cv.height=G.h*d;cv.style.width=G.w+'px';cv.style.height=G.h+'px';ctx.setTransform(d,0,0,d,0,0);};
 addEventListener('resize',resize);resize();Scenery.build();
 const hero=new Hero();
-G.mobs=[new Stalker(170,-90),new Stalker(-230,40),new Stalker(60,260),new Colossus(-60,-280),new Colossus(310,20)];
+G.mobs=[new Sentinel(170,-90),new Oracle(-230,40),new Sentinel(60,260),new Cinder(-60,-280),new Oracle(310,20)];
 Controls.init(cv,hero);
 
 // ícones desenhados em canvas, sem arquivos externos
@@ -26,6 +26,9 @@ const press=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault()
 press('bAtk',()=>Controls.attack());press('bSkill',()=>hero.skill());press('bCrush',()=>hero.crushStart());press('bDash',()=>hero.dashStart());press('bNext',()=>Controls.nextTarget());
 Items.slots.forEach((s,i)=>press('item'+i,()=>Items.use(i,hero)));
 press('attrBtn',()=>$('attrs').classList.toggle('open'));
+// seleção de personagem (botão ou tecla G): troca na hora, sem reiniciar nada
+function toggleGender(){if(!hero.dying)hero.setGender(hero.gender==='f'?'m':'f');}
+press('genderBtn',toggleGender);
 press('questHead',()=>$('quest').classList.toggle('closed'));
 if(innerWidth<700||innerHeight<500)$('quest').classList.add('closed');
 $('attrs').addEventListener('pointerdown',e=>{e.preventDefault();if(e.target.dataset.k)hero.spend(e.target.dataset.k);});
@@ -45,6 +48,7 @@ function ui(){
   set('attrBtn',hero.points,el=>{el.textContent=hero.points?`Atributos +${hero.points}`:'Atributos';el.classList.toggle('hot',!!hero.points);});
   set('attrs',JSON.stringify([hero.attr,hero.points]),el=>{
     el.innerHTML=`<small>Pontos: ${hero.points}</small>`+Object.entries(hero.attr).map(([k,v])=>`<div><span>${k} ${v}</span><button data-k="${k}" ${hero.points?'':'disabled'}>+</button></div>`).join('');});
+  set('genderBtn',hero.gender,el=>{el.textContent=hero.gender==='f'?'♀ Feminino':'♂ Masculino';});
   const t=hero.target;
   set('target',t?[t.name,t.hp].join():'',el=>{
     el.hidden=!t;if(t)el.innerHTML=`<header><small>Nv ${t.lvl}</small><strong>${t.name}</strong></header>`+bar('hp',t.hp,t.max,`${Math.max(0,t.hp)}/${t.max}`);});

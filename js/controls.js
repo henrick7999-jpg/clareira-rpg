@@ -4,16 +4,18 @@ const Controls={
   setTouch(on){G.touch=on;document.body.classList.toggle('touch',on);},
   select(m){this.hero.target=m;this.hero.engage=false;},
   nextTarget(){
+    if(this.hero.dying)return;
     const h=this.hero,list=G.mobs.filter(m=>m.alive&&dist(h,m)<460).sort((a,b)=>dist(h,a)-dist(h,b));
     if(list.length)this.select(list[(list.indexOf(h.target)+1)%list.length]);
   },
   attack(){
-    const h=this.hero;
+    const h=this.hero;if(h.dying)return;
     if(!h.target){const m=G.mobs.filter(m=>m.alive&&dist(h,m)<240).sort((a,b)=>dist(h,a)-dist(h,b))[0];if(m)h.target=m;}
     if(h.target){h.engage=true;h.dest=null;if(dist(h,h.target)<=h.reach(h.target))h.attack();}
     else h.attack();
   },
   walkTo(sx,sy){
+    if(this.hero.dying)return;
     const p=toWorld(sx,sy);collide(p,this.hero.r);
     this.hero.dest=p;this.hero.engage=false;this.hero.stuck=0;this.marker={...p,t:0};
   },
@@ -24,6 +26,7 @@ const Controls={
     canvas.addEventListener('pointerdown',e=>{
       if(e.button!==0)return;e.preventDefault();G.mouse.x=e.clientX;G.mouse.y=e.clientY;
       const m=G.mobs.filter(m=>m.hitTest(e.clientX,e.clientY)).sort((a,b)=>b.z-a.z)[0];
+      if(hero.dying)return;
       if(m){if(hero.target===m)this.attack();else this.select(m);return;}
       this.drag=e.pointerId;canvas.setPointerCapture(e.pointerId);this.walkTo(e.clientX,e.clientY);
     });
@@ -34,7 +37,7 @@ const Controls={
       if(e.ctrlKey||e.metaKey||e.altKey)return;
       if(e.code==='Tab'||e.code==='Space')e.preventDefault();
       if(e.repeat)return;
-      const act={Tab:()=>this.nextTarget(),Space:()=>hero.dashStart(),KeyE:()=>hero.dashStart(),KeyQ:()=>hero.skill(),KeyR:()=>hero.crushStart(),KeyF:()=>this.attack(),
+      const act={Tab:()=>this.nextTarget(),Space:()=>hero.dashStart(),KeyE:()=>hero.dashStart(),KeyQ:()=>hero.skill(),KeyR:()=>hero.crushStart(),KeyF:()=>this.attack(),KeyG:()=>toggleGender(),
         Escape:()=>{hero.target=null;hero.engage=false;},Digit1:()=>Items.use(0,hero),Digit2:()=>Items.use(1,hero),Digit3:()=>Items.use(2,hero)}[e.code];
       if(act)act();
     });

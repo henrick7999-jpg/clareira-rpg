@@ -5,11 +5,12 @@ const COMBO=[{t:[.11,.09,.16],mul:1},
   {t:[.17,.10,.24],mul:1.7}];
 const SPAWN={x:0,z:40};
 const SPIN=.32; // duração visual do giro (o dano sai no primeiro frame)
+function savedGender(){try{return localStorage.getItem('heroGender')==='f'?'f':'m';}catch(e){return 'm';}}
 class Hero{
   constructor(){Object.assign(this,{...SPAWN,r:16,face:Math.PI/2,walk:0,phase:0,atk:null,queued:false,combo:0,comboT:0,cd:0,spin:0,hurt:0,
     target:null,engage:false,dest:null,stuck:0,dash:0,dashCd:0,dashDir:null,ghosts:[],ghostT:0,boost:0,vx:0,vz:0,aimA:Math.PI/2,buf:{dash:0,skill:0,attack:0,crush:0},
     crush:null,crushCd:0,crushPose:0,sq:0,lean:0,moving:false,shown:null,prev:null,blend:0,running:false,spark:0,gait:0,lunge:null,pvx:0,
-    dust:[],level:1,xp:0,points:0,stamina:100,attr:{STR:5,DEX:5,CON:5,INT:5,WIT:5}});this.hp=this.maxHp;}
+    dust:[],dying:null,gender:savedGender(),level:1,xp:0,points:0,stamina:100,attr:{STR:5,DEX:5,CON:5,INT:5,WIT:5}});this.hp=this.maxHp;}
   get maxHp(){return 50+this.attr.CON*10;}
   get damage(){return (6+this.attr.STR*2)*(this.boost>0?1.35:1);}
   get speed(){return (1+(this.attr.DEX-5)*.04)*(this.boost>0?1.15:1);} // ritmo de ataque
@@ -28,6 +29,7 @@ class Hero{
     else this.aimA=this.face;
   }
   attack(){
+    if(this.dying)return;
     // apertado cedo demais (dash ou início do giro): guarda e solta assim que puder
     if(this.dash>0||this.crush||this.spin>SPIN-.14){this.buf.attack=PHYS.buffer;return;}
     this.spin=0;
@@ -45,9 +47,9 @@ class Hero{
     if(go>0)this.lunge={x:Math.cos(a),z:Math.sin(a),left:go,v:go/time};
   }
   // Skill e Dash entram num buffer: se ainda não puder sair, sai assim que liberar (até 140ms)
-  skill(){this.buf.skill=PHYS.buffer;this.flushBuffer();}
-  dashStart(){this.buf.dash=PHYS.buffer;this.flushBuffer();}
-  crushStart(){this.buf.crush=PHYS.buffer;this.flushBuffer();}
+  skill(){if(this.dying)return;this.buf.skill=PHYS.buffer;this.flushBuffer();}
+  dashStart(){if(this.dying)return;this.buf.dash=PHYS.buffer;this.flushBuffer();}
+  crushStart(){if(this.dying)return;this.buf.crush=PHYS.buffer;this.flushBuffer();}
   flushBuffer(){
     if(this.buf.crush>0&&this.crushCd<=0&&!this.crush&&this.dash<=0&&this.spin<=0){this.buf.crush=0;this.doCrush();}
     if(this.buf.dash>0&&this.dashCd<=0&&this.dash<=0){this.buf.dash=0;this.doDash();}
@@ -91,16 +93,50 @@ class Hero{
     this.cancelWalk();this.engage=false;
     this.dash=PHYS.dashTime;this.dashCd=PHYS.dashCd;this.comboT=.8;this.crush=null;this.crushPose=0;this.lunge=null;this.sq=.08;this.atk=null;this.queued=false;this.spin=0;this.ghostT=0;gustFx(this.x,this.z,Math.atan2(z,x));
   }
-  takeHit(n){
+  // src: de onde veio o golpe (define para que lado o corpo cai)
+  takeHit(n,src){
+    if(this.dying)return;
     if(this.dash>0){textFx(this.x,this.z,'Esquiva','#9fe4ff');return;}
     this.hp-=n;this.hurt=.2;this.sq=-.07;textFx(this.x,this.z,'-'+n,'#ff7468',22);tremor(.12);
-    if(this.hp<=0)this.die();
+    if(this.hp<=0)this.die(src);
   }
-  die(){
+  // começa a queda: comandos travados e monstros acalmados; o respawn acontece em finishDeath
+  die(src){
+    if(this.dying)return;
+    let anim='death'; // de costas, virado para quem bateu; golpe pelas costas derruba de bruços
+    if(src){const a=Math.atan2(src.z-this.z,src.x-this.x);
+      if(Math.cos(a-this.face)>=-.2)this.face=a;else{anim='deathF';this.face=a+Math.PI;}}
+    Object.assign(this,{hp:0,dying:{t:0,anim},target:null,engage:false,dest:null,atk:null,queued:false,dash:0,spin:0,crush:null,crushPose:0,lunge:null,vx:0,vz:0,gait:0,walk:0,walking:false,sq:0,lean:0,ghosts:[],prev:null,blend:0,hurt:.2,buf:{dash:0,skill:0,attack:0,crush:0}});
+    Controls.drag=null;Controls.marker=null;tremor(.14);
+    for(const m of G.mobs)m.calm();
+  }
+  updateDying(dt){
+    const d=this.dying,hit=DEATH.anim*.65,before=d.t;d.t+=dt;this.hurt-=dt;
+    if(before<hit&&d.t>=hit){this.puff(16,75);tremor(.08);} // corpo bate no chão
+    if(dt&&d.t>DEATH.dur-DEATH.fade)emit(this.x+(Math.random()-.5)*60,this.z+(Math.random()-.5)*20,4+Math.random()*10,0,0,45+Math.random()*40,.5,'#c9c2b6',2.4,'spark');
+    this.updateDust(dt);
+    if(d.t>=DEATH.dur)this.finishDeath();
+  }
+  drawDeath(c,o){
+    const d=this.dying,sh=this.sheet,k=Math.min(1,d.t/DEATH.anim),p=facing(this.face,null,sh.dirs),n=sh.frames[d.anim];
+    const a=clamp((DEATH.dur-d.t)/DEATH.fade,0,1);
+    for(const q of this.dust){const s=toScreen(q.x,q.z,q.t*14),m=q.t/.5;c.globalAlpha=.5*(1-m);blob(c,s.x,s.y,q.r*(1+m*1.6),q.r*(.8+m),'#c9b8a0',0);}
+    c.save();c.globalAlpha=a;shadow(c,o.x,o.y,21+k*14);
+    const draw=tint=>{
+      if(n)drawSheet(c,sh,d.anim,p.dir,Math.min(n-1,Math.floor(k*n)),o.x,o.y,p.flip,tint);
+      else{c.save();c.translate(o.x,o.y);c.rotate((p.flip?1:-1)*(d.anim==='death'?1:-1)*k*k*1.45);drawSheet(c,sh,'idle',p.dir,0,0,0,p.flip,tint);c.restore();} // folha sem quadros de queda
+    };
+    draw();if(this.hurt>0){c.globalAlpha=a*clamp(this.hurt*4,0,.85);draw('#ffffff');}
+    c.restore();
+  }
+  finishDeath(){
+    this.dying=null;
     Object.assign(this,{...SPAWN,hp:this.maxHp,target:null,engage:false,dest:null,atk:null,queued:false,dash:0,boost:0,cape:null,vx:0,vz:0,ghosts:[],buf:{dash:0,skill:0,attack:0,crush:0},crush:null,crushPose:0,shown:null,prev:null,blend:0,running:false,lean:0,sq:0,gait:0,lunge:null,pvx:0});
     for(const m of G.mobs)m.calm();
     textFx(this.x,this.z,'Você renasceu','#fff',22);
   }
+  // troca só a aparência e a biomecânica; HP, posição, atributos e missão ficam como estão
+  setGender(g){this.gender=g;this.prev=null;this.shown=null;try{localStorage.setItem('heroGender',g);}catch(e){}}
   // velocidade em "espaço de movimento" (z/1.4), igual em qualquer direção
   move(dt){
     const i=moveInput(),max=this.moveSpeed*(this.crush?.3:this.atk&&!this.atk.hit?.55:1),bx=this.x,bz=this.z;let wx=0,wz=0,face=null;
@@ -142,6 +178,7 @@ class Hero{
   }
   update(dt){
     this.cd=Math.max(0,this.cd-dt);this.dashCd=Math.max(0,this.dashCd-dt);this.boost=Math.max(0,this.boost-dt);
+    if(this.dying){this.crushCd=Math.max(0,this.crushCd-dt);this.updateDying(dt);return;}
     this.hurt-=dt;this.comboT-=dt;this.spin=Math.max(0,this.spin-dt);
     this.crushCd=Math.max(0,this.crushCd-dt);this.crushPose-=dt;
     this.flushBuffer();
@@ -152,7 +189,7 @@ class Hero{
     this.walk=damp(this.walk,this.atk?0:Math.min(1,speed/this.moveSpeed),14,dt);
     // um ciclo de 4 quadros a cada PHYS.stride px andados: os pés não patinam
     const walking=this.dash<=0&&!this.atk&&this.gait>14;
-    if(walking){if(!this.walking)this.phase=Math.PI/2;this.phase+=this.gait*dt*6.283/lerp(PHYS.stride*.7,PHYS.stride,clamp(this.gait/this.moveSpeed,0,1));} // sai já em passada
+    if(walking){if(!this.walking)this.phase=Math.PI/2;this.phase+=this.gait*dt*6.283/(lerp(PHYS.stride*.7,PHYS.stride,clamp(this.gait/this.moveSpeed,0,1))*(this.sheet?.stride||1));} // passo curto = cadência maior, mesma velocidade // sai já em passada
     this.walking=walking;
     if(this.crush&&(this.crush.t+=dt)>=PHYS.crushWind)this.crushImpact();
     // squash & stretch volta a 1 sozinho; inclinação segue a velocidade
@@ -182,7 +219,8 @@ class Hero{
     if(this.atk){
       const a=this.atk,c=COMBO[a.i],[w,s,r]=c.t.map(v=>v/this.speed);a.t+=dt;
       if(!a.hit&&a.t>=w+s*.4){a.hit=true;
-        slashFx(this.x,this.z,this.aimA,a.i===2?84:68,false,a.i===2?'#f2c35a':'#9fd8ff',a.i===1?-1:1);
+        const fx=this.sheet?.slash||{size:1,color:'#9fd8ff'};
+        slashFx(this.x,this.z,this.aimA,(a.i===2?84:68)*fx.size,false,a.i===2?'#f2c35a':fx.color,a.i===1?-1:1);
         const m=this.hitCandidate();if(m){this.strike(m,this.damage*c.mul,a.i===2?330:220);this.sq=-.05;}
       }
       // recuperação cancelável: depois do corte, mover-se já solta o boneco
@@ -245,8 +283,9 @@ class Hero{
   // Camadas: chão (poeira, rastro, área, sombra) -> faixa -> sprite -> brilho da lâmina -> nome
   draw(c){
     const q0=toScreen(this.x,this.z),o={x:Math.round(q0.x),y:Math.round(q0.y)},p=this.pose(),sh=this.sheet;
+    if(this.dying){this.drawDeath(c,o);return;}
     this.drawUnder(c,o);
-    const behind=p.dir!=='up',life=this.walking||this.crush||this.spin>0?0:Math.sin(G.t*2.6)*.014;
+    const behind=p.dir!=='up',life=sh.bakedBob||this.walking||this.crush||this.spin>0?0:Math.sin(G.t*2.6)*.014;
     const sq=clamp(this.sq,-.08,.08)+life;
     // deforma em torno dos pés: o ponto de apoio não sai do lugar
     c.save();c.translate(o.x,o.y);c.rotate(this.lean);c.scale(1-sq*.8,1+sq);c.translate(-o.x,-o.y);
@@ -268,7 +307,7 @@ class Hero{
     c.save();c.beginPath();c.rect(o.x-200,waist,400,200);c.clip();draw();c.restore();
     c.save();c.translate(0,dip);c.beginPath();c.rect(o.x-200,waist-300,400,300);c.clip();draw();c.restore();
   }
-  get bob(){return this.walking?Math.round((1-Math.abs(Math.sin(this.phase)))*2):0;}
+  get bob(){return this.walking&&!this.sheet?.bakedBob?Math.round((1-Math.abs(Math.sin(this.phase)))*2):0;}
   // ponto onde o Armor Crush vai cair
   crushPoint(){
     const t=this.crush.target,d=t&&t.alive?Math.min(70,dist(this,t)):55;

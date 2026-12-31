@@ -5,7 +5,7 @@ const Items={
     {id:'scroll',name:'Pergaminho de Boost',n:2,cd:0,max:1},
     null],
   use(i,hero){
-    const s=this.slots[i];if(!s||s.cd>0)return false;
+    const s=this.slots[i];if(!s||s.cd>0||hero.dying)return false;
     if(s.n<=0){textFx(hero.x,hero.z,'Sem '+s.name,'#cfd8e8',15);return false;}
     if(s.id==='potion'){
       if(hero.hp>=hero.maxHp){textFx(hero.x,hero.z,'Vida cheia','#cfd8e8',15);return false;}
@@ -14,7 +14,35 @@ const Items={
     s.n--;s.cd=s.max;burstFx(hero.x,hero.z,26,s.id==='potion'?'#7ee08a':'#f2c35a');Quest.onUse(hero);return true;
   },
   add(i,n=1){this.slots[i].n+=n;},
-  update(dt){for(const s of this.slots)if(s)s.cd=Math.max(0,s.cd-dt);}
+  // também avança o que corre no tempo fora do herói e dos monstros: projéteis e veneno
+  update(dt){for(const s of this.slots)if(s)s.cd=Math.max(0,s.cd-dt);Shots.update(dt,hero);Poison.update(dt,hero);}
+};
+// Veneno: dano aos poucos; novo acerto renova os 5 s e soma até POISON.max acúmulos
+const Poison={t:0,next:0,stacks:0,fx:0,
+  apply(hero){
+    if(!this.stacks)this.next=POISON.tick;
+    this.stacks=Math.min(POISON.max,this.stacks+1);this.t=POISON.dur;textFx(hero.x,hero.z,'Envenenado','#8cff5a',15);
+  },
+  clear(){this.t=this.next=this.stacks=0;},
+  update(dt,hero){
+    if(!this.stacks||!dt)return;
+    this.t-=dt;this.next-=dt;
+    if((this.fx-=dt)<=0){this.fx=.09;emit(hero.x+(Math.random()-.5)*24,hero.z+(Math.random()-.5)*14,8+Math.random()*40,0,0,40+Math.random()*30,.5,'#7fe35a',2.6,'spark');}
+    if(this.next<=1e-6){
+      this.next+=POISON.tick;const n=POISON.dmg*this.stacks;hero.hp-=n;textFx(hero.x,hero.z,'-'+n,'#8cff5a',17);
+      if(hero.hp<=0){hero.die();return;} // mesma morte e respawn de sempre
+    }
+    if(this.t<=1e-6)this.clear();
+  },
+  // ícone acima do nome: gota, anel com o tempo restante e número de acúmulos
+  draw(c){
+    if(!this.stacks)return;const o=toScreen(hero.x,hero.z),x=o.x,y=o.y-(hero.sheet.nameY||90)-22;
+    c.save();blob(c,x,y,10,10,'rgba(10,30,10,.85)',0);
+    c.strokeStyle='#8cff5a';c.lineWidth=2.5;c.beginPath();c.arc(x,y,10,-1.571,-1.571+6.283*this.t/POISON.dur);c.stroke();
+    poly(c,[[x,y-7],[x+5,y+1],[x+3,y+5],[x-3,y+5],[x-5,y+1]],'#6fd83c',1.5);
+    if(this.stacks>1){c.font='900 11px Trebuchet MS';c.textAlign='left';c.lineWidth=3;c.strokeStyle=INK;c.strokeText('x'+this.stacks,x+10,y+9);c.fillStyle='#d9ffc4';c.fillText('x'+this.stacks,x+10,y+9);}
+    c.restore();
+  }
 };
 const Quest={
   goal:3,kills:0,used:false,hasPage:false,page:null,done:false,

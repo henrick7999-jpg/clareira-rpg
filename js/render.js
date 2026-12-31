@@ -253,7 +253,31 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
     for(const k of this.chunks){const x=ox+k.x,y=oy+k.y;if(x<view.r+8&&y<view.b+8&&x+k.w>view.l-8&&y+k.h>view.t-8)c.drawImage(k.img,x,y,k.w,k.h);}
     drawDecals(c);
     this.drawHeroShade(c);
+    this.drawAmbient(c);
+    Shots.drawGround(c);
     this.drawGuide(c);
+  },
+  // chão vivo: sombras de copa passando, luz da clareira respirando e tremular das lanternas
+  drawAmbient(c){
+    const t=G.t,view=CAMERA.view();
+    for(let i=0;i<3;i++){const s=toScreen(((t*(9+i*3)+i*430)%1300)-650,-260+i*250+Math.sin(t*.13+i)*40);c.globalAlpha=.28;soft(c,s.x,s.y,330-i*40,150-i*18);}
+    c.globalAlpha=1;const m=toScreen(Math.sin(t*.11)*60,40);glow(c,m.x,m.y,230,'#ffd9a0',.07+.035*Math.sin(t*.7));
+    let i=0;for(const p of this.props){
+      if(!p.light)continue;i++;const s=toScreen(p.x,p.z);if(s.x<view.l-90||s.x>view.r+90||s.y<view.t-60||s.y>view.b+60)continue;
+      const k=.5+.3*Math.sin(t*7+i*2.1)+.2*Math.sin(t*13+i);
+      c.save();c.translate(s.x,s.y);c.scale(1,.5);glow(c,0,0,70+10*k,'#ffb347',.16+.14*k);c.restore();
+    }
+  },
+  // brasas das lanternas e folhas caindo das árvores: calculadas pelo tempo, sem alocar nada
+  drawAir(c){
+    const t=G.t,view=CAMERA.view();let i=0;
+    for(const p of this.props){
+      const s=toScreen(p.x,p.z);i++;if(s.x<view.l-80||s.x>view.r+80||s.y<view.t-20||s.y>view.b+220)continue;
+      if(p.light){for(let j=0;j<3;j++){const k=(t*.55+j/3+i*.17)%1;c.globalAlpha=(1-k)*.9;c.fillStyle=j%2?'#ffd27a':'#ff8a3a';c.fillRect(s.x+Math.sin(t*2+j*4+i)*9*k,s.y-58-k*46,2.2,2.2);}}
+      else if(p.sw===.014){for(let j=0;j<2;j++){const k=(t*.11+j*.5+i*.23)%1,x=s.x+(j?-24:28)+Math.sin(k*9+i)*16+k*22,y=s.y-112+k*118;
+        c.globalAlpha=Math.min(1,(1-k)*4)*.85;c.fillStyle=j?'#6a9c66':'#a9b35a';c.beginPath();c.ellipse(x,y,3.6,1.8,k*11+j,0,7);c.fill();}}
+    }
+    c.globalAlpha=1;
   },
   // escurece o chão sob o herói enquanto ataca ou usa o dash (e sob cada pós-imagem), com entrada e saída suaves
   drawHeroShade(c){
@@ -432,7 +456,9 @@ function textFx(x,z,txt,color,size=18){addFx({x:x+(Math.random()-.5)*20,z,txt,co
 function burstFx(x,z,r,color){addFx({x,z,r,color,burst:Array.from({length:14},()=>({a:Math.random()*7,d:Math.random(),s:2+Math.random()*4})),t:0,life:.45});}
 function drawFx(c,dt){
   let n=0;for(const f of G.fx)if((f.t+=dt)<f.life)G.fx[n++]=f;G.fx.length=n; // compacta sem alocar
+  Scenery.drawAir(c);
   drawParts(c,dt);
+  Shots.draw(c);Poison.draw(c);
   for(const f of G.fx){
     const k=f.t/f.life;c.save();
     if(f.spin)drawSpin(c,f,k);

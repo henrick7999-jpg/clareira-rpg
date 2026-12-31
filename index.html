@@ -15,6 +15,7 @@ canvas{display:block}#game{touch-action:none}
 #target{left:50%;top:10px;width:230px;transform:translateX(-50%);border-color:#ff4d5e}#target header{justify-content:center}
 button{font:inherit;color:var(--text);cursor:pointer;touch-action:none}button:disabled{opacity:.4;cursor:default}
 #attrBtn{position:fixed;left:10px;top:78px;padding:4px 11px;background:var(--orb);border:2px solid var(--edge)}#attrBtn.hot{border-color:var(--gold);color:var(--gold)}
+#genderBtn{position:fixed;left:120px;top:78px;padding:4px 11px;background:var(--orb);border:2px solid var(--edge)}
 #attrs{left:10px;top:110px;width:130px;display:none}#attrs.open{display:block}#attrs div{display:flex;justify-content:space-between;margin-top:3px}
 #attrs button{width:24px;background:#050c14;border:1px solid var(--gold);border-radius:3px}
 #quest{right:10px;top:10px;width:220px}#questHead{all:unset;display:block;cursor:pointer;color:var(--gold);letter-spacing:.06em;width:100%}
@@ -45,6 +46,7 @@ button{font:inherit;color:var(--text);cursor:pointer;touch-action:none}button:di
 <canvas id="game"></canvas>
 <div id="vitals" class="panel"></div>
 <button id="attrBtn" class="panel">Atributos</button><div id="attrs" class="panel"></div>
+<button id="genderBtn" class="panel" title="Trocar personagem (G)">♂ Masculino</button>
 <div id="target" class="panel" hidden></div>
 <div id="quest" class="panel"><button id="questHead">MISSÃO: O PRIMEIRO TOMO</button><ul id="questBody"></ul></div>
 <div id="joy"><i></i></div>

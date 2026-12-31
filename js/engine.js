@@ -26,6 +26,10 @@ function steerArc(e,wx,wz,dt){
   }
   steer(e,wx,wz,PHYS.accel,PHYS.brake,dt);
 }
+// Veneno: duração (s), intervalo entre danos, dano por acúmulo e máximo de acúmulos
+const POISON={dur:5,tick:1,dmg:2,max:2};
+// Morte do herói (s): duração total até o respawn, parte animada e dissolução no fim
+const DEATH={dur:1.9,anim:1.1,fade:.45};
 const INK='#14161f';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)), lerp=(a,b,t)=>a+(b-a)*t;
 const ease=t=>t*t*(3-2*t), damp=(a,b,k,dt)=>lerp(a,b,1-Math.exp(-k*dt));
