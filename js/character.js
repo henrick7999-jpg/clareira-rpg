@@ -280,9 +280,10 @@ class Hero{
     const f=p.frame%sh.frames[p.anim],g=row[f],hot=this.boost>0,col=hot?'#ffc04a':'#8fe8ff';
     const at=(x,y)=>[o.x+(x-sh.ax)*sh.scale*(p.flip?-1:1),o.y+(y-sh.ay)*sh.scale];
     // rastro: leque entre a ponta do quadro anterior e a atual
-    if(p.anim==='attack'&&f>0&&this.spin<=0){
+    const cut=(sh.attackSplit||this.split(sh.frames.attack))[0];
+    if(p.anim==='attack'&&f>=cut&&this.spin<=0){
       const a=at(row[f-1][2],row[f-1][3]),b=at(g[2],g[3]),m=at(g[4],g[5]),cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;
-      c.save();c.globalAlpha=f===1?.55:.25;c.fillStyle=col;c.beginPath();c.moveTo(...a);c.quadraticCurveTo(cx+(cx-m[0])*.9,cy+(cy-m[1])*.9,...b);c.quadraticCurveTo(cx+(cx-m[0])*.3,cy+(cy-m[1])*.3,...a);c.fill();c.restore();
+      c.save();c.globalAlpha=f===cut?.55:.25;c.fillStyle=col;c.beginPath();c.moveTo(...a);c.quadraticCurveTo(cx+(cx-m[0])*.9,cy+(cy-m[1])*.9,...b);c.quadraticCurveTo(cx+(cx-m[0])*.3,cy+(cy-m[1])*.3,...a);c.fill();c.restore();
     }
     const [x,y]=at(g[0],g[1]);glow(c,x,y,hot||this.atk?30:20,col,hot||this.atk?.75:.3+.12*Math.sin(G.t*3));
   }
@@ -298,7 +299,7 @@ class Hero{
   }
   // pontas da faixa vermelha: seguem a simulação (depois do respawn esperam o próximo update)
   drawSash(c){
-    if(!this.cape)return;
+    if(!this.cape||this.sheet.noSash)return;
     const cp=this.cape.map(p=>toScreen(p.x,p.z,p.h));
     const pts=cp.map((p,i)=>({x:p.x,y:p.y+Math.sin(G.t*6+i)*i*.5}));
     limb(c,pts,4,'#c8343f');limb(c,pts.slice(1,4),1.2,'#f06a5c');

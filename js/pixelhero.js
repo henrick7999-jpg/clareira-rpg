@@ -1,7 +1,7 @@
 // Arte do herói: gera em código uma folha no mesmo formato de um PNG externo (ver drawSheet em render.js).
 // Para usar um PNG seu, coloque o caminho em HERO_SHEET_URL. Layout: 256x576 px, quadros de 64x64,
 // pés em (32,58); linhas = parado(2), correndo(4), atacando(3), cada um em frente / lado (direita) / costas.
-const HERO_SHEET_URL=null;
+const HERO_SHEET_URL='assets/hero.png';
 const PIX_META={fw:64,fh:64,ax:32,ay:58,scale:2,nameY:92,rows:{idle:0,run:3,attack:6},frames:{idle:2,run:4,attack:3},dirs:{down:0,side:1,up:2}};
 
 // H/h cabelo, S/s pele, E olho, T/t/L túnica (base, sombra, luz), M/m/N ombreira, R/r faixa, G/g ouro, B/b bota, P/p calça, W/w punho
@@ -99,9 +99,11 @@ function shadePixels(c,w,h){
   c.putImageData(d,0,0);
 }
 Hero.prototype.sheet=buildHeroSheet();
-// Layout do PNG externo. Por padrão é o mesmo da arte gerada. Exemplo com diagonais e mais quadros (1 linha por direção):
-// const HERO_SHEET_META={fw:64,fh:64,ax:32,ay:58,scale:2,nameY:92,
-//   rows:{idle:0,run:5,attack:10},frames:{idle:4,run:8,attack:6},attackSplit:[2,2,2],fps:{idle:4},
-//   dirs:{down:0,downSide:1,side:2,upSide:3,up:4}};   // PNG de 512x960
-const HERO_SHEET_META=PIX_META;
+// Layout de assets/hero.png (512x960, quadros de 64x64): 5 direções por animação, diagonais e lado olhando para a direita.
+// noSash: a faixa já está desenhada no PNG. glow: [meio, ponta e mão] da lâmina por linha e quadro (brilho e rastro).
+// Se o PNG faltar, o jogo segue com a arte gerada acima.
+const HERO_SHEET_META={fw:64,fh:64,ax:32,ay:58,scale:2,nameY:108,noSash:true,
+  rows:{idle:0,run:5,attack:10},frames:{idle:4,run:8,attack:6},attackSplit:[3,1,2],fps:{idle:4},
+  dirs:{down:0,downSide:1,side:2,upSide:3,up:4},
+  glow:[[[17,45,13,53,22,38],[17,45,13,53,22,38],[17,46,13,54,22,39],[17,46,13,54,22,39]],[[29,48,31,55,27,40],[29,48,31,55,27,40],[29,49,31,56,27,41],[29,49,31,56,27,41]],[[42,47,50,53,35,40],[42,47,50,53,35,40],[42,48,50,54,35,41],[42,48,50,54,35,41]],[[50,43,58,48,42,39],[50,43,58,48,42,39],[50,44,58,49,42,40],[50,44,58,49,42,40]],[[47,39,51,42,43,36],[47,39,51,42,43,36],[47,40,51,43,43,37],[47,40,51,43,43,37]],[[17,37,14,37,21,36],[17,35,14,36,21,34],[17,34,14,35,21,33],[17,35,14,36,21,34],[17,37,14,37,21,36],[17,36,14,37,21,36],[17,36,14,36,21,35],[17,36,14,37,21,36]],[[16,41,7,43,24,38],[14,39,6,41,23,37],[14,38,5,40,22,36],[14,39,6,41,23,37],[16,41,7,43,24,38],[17,40,8,42,26,38],[17,39,9,41,26,37],[17,40,8,42,26,38]],[[23,44,15,48,32,39],[21,43,13,47,30,38],[21,42,12,46,29,37],[21,43,13,47,30,38],[23,44,15,48,32,39],[25,43,17,47,34,38],[26,42,17,46,35,37],[25,43,17,47,34,38]],[[36,44,33,50,40,38],[35,44,31,50,39,38],[34,43,31,49,38,37],[35,44,31,50,39,38],[36,44,33,50,40,38],[38,43,34,49,41,37],[38,42,34,48,42,36],[38,43,34,49,41,37]],[[47,42,50,48,43,36],[47,41,50,47,43,36],[47,41,50,47,43,35],[47,41,50,47,43,36],[47,42,50,48,43,36],[47,40,50,46,43,34],[47,39,50,45,43,33],[47,40,50,46,43,34]],[[15,22,9,14,21,31],[18,16,15,8,22,23],[20,11,15,3,24,19],[21,36,17,38,26,34],[39,52,45,59,33,45],[20,49,17,57,24,41]],[[19,26,13,19,24,33],[11,20,3,14,20,26],[14,15,6,8,22,21],[39,37,42,39,36,35],[47,49,56,54,38,44],[32,50,35,58,30,42]],[[30,28,28,22,32,34],[16,24,8,21,24,28],[19,19,12,14,25,23],[52,34,61,34,43,33],[46,46,52,48,40,43],[44,49,51,56,37,41]],[[42,27,45,21,40,33],[31,26,28,24,34,29],[31,20,30,17,33,24],[54,28,63,27,44,30],[37,43,37,45,37,41],[49,45,56,50,41,40]],[[49,24,55,16,43,31],[46,25,49,23,42,27],[44,19,49,15,40,23],[43,24,47,21,38,28],[25,43,19,46,31,41],[44,41,47,45,40,37]]]};
 if(HERO_SHEET_URL)loadSheet(HERO_SHEET_URL,HERO_SHEET_META,s=>{Hero.prototype.sheet=s;});
