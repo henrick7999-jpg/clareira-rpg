@@ -73,30 +73,35 @@ const Quest={
 // Progressão no mapa: vença a leva -> a passagem abre -> atravesse -> próxima etapa
 const Stage={
   name:'Clareira da Vida',n:1,state:'fight',t:0, // fight | open | leaving | arriving | done
-  // zonas: aço perto das lagoas do sul, veneno nas margens leste/oeste, fogo no norte e nos cantos
-  waves:[
-    [[Sentinel,230,-80],[Sentinel,120,420],[Oracle,-400,80],[Oracle,420,-60],[Cinder,-80,-300]],
-    [[Sentinel,260,80],[Sentinel,-180,420],[Sentinel,130,450],[Oracle,-440,270],[Oracle,430,-250],[Cinder,500,300]],
-    [[Sentinel,-260,-150],[Sentinel,300,390],[Sentinel,-110,560],[Oracle,-400,-20],[Oracle,480,100],[Cinder,-320,-390],[Cinder,250,-440]]
-  ],
+  get waves(){return Zones.byId('farm').waves;}, // posições e etapas em zones.js
+  get mobs(){return G.mobs.filter(m=>m.zone==='farm');},
+  spawn(zone,list){
+    const kinds={sentinel:Sentinel,oracle:Oracle,cinder:Cinder};
+    return list.map(([kind,x,z])=>{const p={x,z};collide(p,30);const m=new kinds[kind](p.x,p.z);
+      Object.assign(m,{zone:zone.id,leash:zone.leash,sight:zone.aggro||m.sight});return m;});
+  },
   get busy(){return this.state==='leaving'||this.state==='arriving';},
   get total(){return this.waves.length;},
   get cleared(){return this.state==='fight'||this.state==='arriving'?this.n-1:this.n;},
   // troca a lista inteira (nunca acrescenta): não há como duplicar monstros
   load(n){
-    this.n=n;
-    G.mobs=this.waves[n-1].map(([Kind,x,z])=>{const p={x,z};collide(p,30);const m=new Kind(p.x,p.z);m.noRespawn=true;return m;});
+    this.n=n;const farm=Zones.byId('farm');Object.assign(STAGE.gate,farm.gate);
+    const wave=this.spawn(farm,this.waves[n-1]);for(const m of wave)m.noRespawn=true;
+    // as outras zonas mantêm os seus monstros entre as etapas
+    let rest=G.mobs.filter(m=>m.zone!=='farm');
+    if(!rest.length)rest=WORLD.zones.filter(z=>z.spawns).flatMap(z=>this.spawn(z,z.spawns));
+    G.mobs=[...wave,...rest];
   },
   update(dt,hero){
     const g=STAGE.gate;
     if(this.state==='fight'){
-      if(G.mobs.some(m=>m.alive))return;
+      if(this.mobs.some(m=>m.alive))return;
       if(this.n<this.total){this.state='open';textFx(hero.x,hero.z,'Passagem aberta!','#9dffc4',22);}
-      else{this.state='done';for(const m of G.mobs)m.noRespawn=false;textFx(hero.x,hero.z,'Clareira restaurada!','#ffe08a',24);} // depois do fim, a última leva volta a renascer
+      else{this.state='done';for(const m of this.mobs)m.noRespawn=false;textFx(hero.x,hero.z,'Clareira restaurada!','#ffe08a',24);} // depois do fim, a última leva volta a renascer
     }else if(this.state==='open'){
       if(!hero.dying&&dist(hero,g)<g.r){this.state='leaving';this.t=0;this.settle(hero);}
     }else if(this.state==='leaving'){
-      if((this.t+=dt)>=STAGE.fade){this.load(this.n+1);this.settle(hero);Object.assign(hero,{...SPAWN,face:-Math.PI/2,cape:null});G.cam.x=hero.x;G.cam.z=hero.z;this.state='arriving';this.t=0;}
+      if((this.t+=dt)>=STAGE.fade){this.load(this.n+1);this.settle(hero);Object.assign(hero,{...Zones.byId('farm').start,face:Math.PI,cape:null});G.cam.x=hero.x;G.cam.z=hero.z;this.state='arriving';this.t=0;}
     }else if(this.state==='arriving'&&(this.t+=dt)>=STAGE.fade)this.state='fight';
   },
   // nada atravessa de uma etapa para a outra: veneno, projéteis, efeitos, alvo e ações em andamento

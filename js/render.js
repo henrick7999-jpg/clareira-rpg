@@ -82,7 +82,7 @@ const ASSETS={img:{},missing:[],
   }
 };
 // --- Câmera: zoom configurável em torno do centro da tela. Mude CAMERA.zoom aqui ou chame CAMERA.set(1.25) ---
-const CAMERA={zoom:1,min:.75,max:1.6,
+const CAMERA={zoom:1,min:.8,max:1.3,
   // passos em que um chunk de 256px continua com largura inteira em pixels físicos
   snap(z){const u=256*Math.min(2,devicePixelRatio||1);return Math.round(clamp(z,this.min,this.max)*u)/u;},
   set(z){const next=this.snap(z);if(next===this.zoom)return this.zoom;this.zoom=next;Scenery.rechunk();return next;},
@@ -106,11 +106,12 @@ const FLOOR='detalhado';
 function chunked(w,h,size,items){
   const res=Math.min(2,(devicePixelRatio||1)*CAMERA.zoom),list=[],pad=2;
   for(let y=0;y<h;y+=size)for(let x=0;x<w;x+=size){
-    const cw=Math.min(size,w-x),ch=Math.min(size,h-y);
-    const pw=Math.ceil((cw+pad*2)*res),ph=Math.ceil((ch+pad*2)*res);
-    const img=sprite(pw,ph,c=>{c.scale(res,res);c.translate(pad-x,pad-y);
-      for(const [x0,y0,x1,y1,draw] of items)if(x1>=x-pad&&x0<=x+cw+pad&&y1>=y-pad&&y0<=y+ch+pad){c.save();draw(c);c.restore();}});
-    list.push({img,x:x-pad,y:y-pad,w:pw/res,h:ph/res});
+    const cw=Math.min(size,w-x),ch=Math.min(size,h-y),pw=Math.ceil((cw+pad*2)*res),ph=Math.ceil((ch+pad*2)*res);
+    const paint=()=>{const line=OUTLINE;OUTLINE='rgba(30,22,40,.42)';
+      const img=sprite(pw,ph,c=>{c.scale(res,res);c.translate(pad-x,pad-y);
+        for(const [x0,y0,x1,y1,draw] of items)if(x1>=x-pad&&x0<=x+cw+pad&&y1>=y-pad&&y0<=y+ch+pad){c.save();draw(c);c.restore();}});
+      OUTLINE=line;return img;};
+    list.push({img:null,paint,x:x-pad,y:y-pad,w:pw/res,h:ph/res});
   }
   return list;
 }
@@ -175,7 +176,7 @@ function castSilhouette(c,img,w,h,ax,ay,px,py){
 }
 const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
   // repinta o chão quando o zoom muda a resolução necessária
-  rechunk(){if(!this.floor)return;const line=OUTLINE;OUTLINE='rgba(30,22,40,.42)';this.chunks=chunked(...this.floor);OUTLINE=line;},
+  rechunk(){if(this.floor)this.chunks=chunked(...this.floor);},
   build(){
     CAMERA.zoom=CAMERA.snap(CAMERA.zoom);const look=FLOOR_PRESETS[FLOOR],slabs=[];
     OUTLINE='rgba(30,22,40,.42)';
@@ -248,6 +249,7 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
         if(crack){c.strokeStyle='rgba(30,24,40,.45)';c.lineWidth=1;c.beginPath();c.moveTo(px-w*.3,py-h*.3);c.lineTo(px-w*.05,py);c.lineTo(px+w*.02,py+h*.1);c.lineTo(px+w*.22,py+h*.35);c.stroke();}c.strokeStyle='rgba(215,208,200,.22)';c.lineWidth=1;c.beginPath();c.moveTo(q[3][0],q[3][1]);c.lineTo(q[0][0],q[0][1]);c.lineTo(q[1][0],q[1][1]);c.stroke();});};
     for(let z=-420;z<=520;z+=34)for(let x=-72;x<=72;x+=36){const off=(Math.round(z/34)&1)*18;if(rnd()>.07)slab(x+off-9,z,34,15);}
     for(let z=-60;z<=140;z+=40)for(let x=-180;x<=180;x+=40)if(Math.abs(x)>80&&Math.abs(x)/190+Math.abs(z-40)/150<1&&rnd()>.1)slab(x,z,38,18);
+    for(const [x0,x1,z] of WORLD.roads)for(let x=x0;x<=x1;x+=40)for(const dz of [-18,18])if(rnd()>.12)slab(x+(dz>0?16:0),z+dz,37,17);
     // medalhões entalhados (motivo de estrela de oito pontas)
     for(const [z,r] of [[40,74],[-250,46],[330,46]]){const [px,py]=at(0,z);
       put(px,py,r+10,r/2+10,c=>{const oct=(k,col,line)=>poly(c,Array.from({length:8},(_,i)=>{const a=i*.785+.39;return [px+Math.cos(a)*k,py+Math.sin(a)*k/2];}),col,line);
@@ -272,10 +274,12 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
     const pebbles=many(many2(look.pebbles),()=>[...spot(),rnd(.6,1.7)]);
     const blades=many(many2(look.blades),()=>[...spot(),rnd(-2,2),rnd(2.5,6),pick(['#4f7a6c','#345448','#668c80'])]).filter(([x])=>Math.abs(x-cx)>90);
     const specks=slabs.flatMap(([px,py,w,h])=>many(look.specks,()=>[px+rnd(-w*.44,w*.44),py+rnd(-h*.4,h*.4),rnd()>.5]));
-    free(0,0,W,cy+R/2+4,c=>{clip(c);
-      for(const [x,y,r] of pebbles){c.fillStyle='rgba(16,10,24,.35)';c.fillRect(x,y+r*.6,r*1.8,r);c.fillStyle='rgba(196,186,170,.4)';c.fillRect(x,y,r*1.5,r*.8);}
-      c.lineWidth=1;for(const [x,y,lean,len,color] of blades){c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(x+lean,y-len);c.stroke();}
-      for(const [x,y,light] of specks){c.fillStyle=light?'rgba(226,218,208,.28)':'rgba(24,18,32,.3)';c.fillRect(x,y,1.4,1);}});
+    const buckets=(list,draw)=>{const cells=new Map();
+      for(const p of list){const key=(p[0]>>8)+','+(p[1]>>8);if(!cells.has(key))cells.set(key,[]);cells.get(key).push(p);}
+      for(const [key,group] of cells){const [u,v]=key.split(',').map(Number);free(u*256-8,v*256-8,u*256+264,v*256+264,c=>{clip(c);draw(c,group);});}};
+    buckets(pebbles,(c,g)=>{for(const [x,y,r] of g){c.fillStyle='rgba(16,10,24,.35)';c.fillRect(x,y+r*.6,r*1.8,r);c.fillStyle='rgba(196,186,170,.4)';c.fillRect(x,y,r*1.5,r*.8);}});
+    buckets(blades,(c,g)=>{c.lineWidth=1;for(const [x,y,lean,len,color] of g){c.strokeStyle=color;c.beginPath();c.moveTo(x,y);c.lineTo(x+lean,y-len);c.stroke();}});
+    buckets(specks,(c,g)=>{for(const [x,y,light] of g){c.fillStyle=light?'rgba(226,218,208,.28)':'rgba(24,18,32,.3)';c.fillRect(x,y,1.4,1);}});
     MAP.prepare();const shore=MAP.paint(W,cy+R/2+4,cx,cy);
     free(0,0,W,cy+R/2+4,c=>{clip(c);c.drawImage(shore,0,0,shore.width*4,shore.height*4);});
     // luz direcional suave e fria do alto/esquerda (fica no cache, custo zero por frame)
@@ -290,6 +294,11 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
     const lanterns=[[-118,-300],[118,-300],[-118,220],[118,220],[-410,200],[420,70],[105,500]];
     const posts=[[-200,-60],[200,-30]];
     const rocks=[[-190,-160,1],[240,90,1.2],[-80,260,1],[330,330,1.1],[-430,-250,1.3],[540,-340,1],[0,-660,1.4],[-90,780,1],[-660,-40,.8],[700,-190,.9]];
+    const blocksRoad=([x,z])=>Math.abs(x)>330&&Math.abs(x)<900&&z>-90&&z<330; // copa alta esconderia estrada e saídas
+    const wild=(list,n)=>{for(let tries=0,got=0;got<n&&tries<4000;tries++){const x=rnd(-R,R),z=rnd(-R,R);
+      if(Math.abs(x)+Math.abs(z)>R-90||Zones.at({x,z})||MAP.sdf(x,z)<100||blocksRoad([x,z])||list.some(([u,v])=>Math.hypot(u-x,v-z)<190))continue;list.push([x,z]);got++;}};
+    for(let i=pines.length-1;i>=0;i--)if(blocksRoad(pines[i]))pines.splice(i,1);
+    wild(pines,18);wild(bushes,18);
     const cast=(x,z,r,len)=>{const [px,py]=at(x,z),m=r*len*2.6;put(px,py,m,m*.6,c=>shadow(c,px,py,r,len));};
     const art=(key,fallback)=>ASSETS.img[key]||fallback;
     const project=(x,z,key,img,w,h,ax,ay)=>{const [px,py]=at(x,z);items.push([px-ax-10,py-20,px+w+h*.8,py+ay*.45+20,c=>{clip(c);castSilhouette(c,art(key,img),w,h,ax,ay,px,py);}]);};
@@ -339,8 +348,15 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
     c.globalAlpha=1;CAMERA.apply(c);const m=toScreen(0,0),view=CAMERA.view();soft(c,m.x+40,m.y+G.R*.34,G.R*2.5,G.R*1.15);
     // encaixa a origem no pixel físico, já considerando tremor e densidade da tela
     const o=toScreen(0,0),t=c.getTransform(),snap=(v,off,s)=>(Math.round(off+v*s)-off)/s,ox=snap(o.x-G.R-20,t.e,t.a),oy=snap(o.y-this.oy,t.f,t.d);
-    for(const k of this.chunks){const x=ox+k.x,y=oy+k.y;if(x<view.r+8&&y<view.b+8&&x+k.w>view.l-8&&y+k.h>view.t-8)c.drawImage(k.img,x,y,k.w,k.h);}
+    let spare=1,shown=0,painted=0;const far=[];
+    for(const k of this.chunks){const x=ox+k.x,y=oy+k.y,off=Math.max(view.l-x-k.w,x-view.r,view.t-y-k.h,y-view.b);
+      if(off<8){if(!k.img)k.img=k.paint();c.drawImage(k.img,x,y,k.w,k.h);shown++;}
+      else if(off<200&&!k.img&&spare){spare=0;k.img=k.paint();} // adianta um vizinho por quadro, sem engasgo
+      if(k.img){painted++;if(off>=200)far.push([off,k]);}}
+    // memória limitada: descarta os pedaços mais distantes
+    if(painted>shown+48)far.sort((p,q)=>q[0]-p[0]).slice(0,painted-shown-48).forEach(([,k])=>k.img=null);
     MAP.draw(c);
+    Zones.drawGround(c);
     drawDecals(c);
     this.drawHeroShade(c);
     this.drawAmbient(c);
@@ -352,9 +368,9 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
   drawStage(c){
     const t=G.t,g=STAGE.gate,view=CAMERA.view(),tint=[null,'rgba(40,110,170,.16)','rgba(90,70,190,.2)'][Stage.n-1];
     if(tint){c.fillStyle=tint;c.fillRect(view.l-20,view.t-20,view.r-view.l+40,view.b-view.t+40);}
-    if(Stage.state==='done'){const m=toScreen(0,0);glow(c,m.x,m.y,420,'#c8ffb0',.14+.04*Math.sin(t));}
+    if(Stage.state==='done'){const f=Zones.byId('farm'),m=toScreen(f.x,f.z);glow(c,m.x,m.y,420,'#c8ffb0',.14+.04*Math.sin(t));}
     for(let i=0;i<Stage.cleared;i++)for(const x of [-78,78]){
-      const z=150-i*170,s=toScreen(x,z);glow(c,s.x,s.y,30,'#ffd97a',.55+.15*Math.sin(t*3+i));
+      const s=toScreen(g.x+x,g.z+90+i*110);glow(c,s.x,s.y,30,'#ffd97a',.55+.15*Math.sin(t*3+i));
       poly(c,[[s.x,s.y-7],[s.x+12,s.y],[s.x,s.y+7],[s.x-12,s.y]],'#ffe9a8',1.5);
     }
     const open=Stage.state==='open';
@@ -462,6 +478,32 @@ function drawSheet(c,sheet,anim,dir,frame,x,y,flip,tint){
   const img=tint?tintSheet(sheet,tint):sheet.img,smooth=c.imageSmoothingEnabled;
   c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1);
   c.drawImage(img,col*fw,row*fh,fw,fh,-ax*scale,-ay*scale,fw*scale,fh*scale);c.restore();c.imageSmoothingEnabled=smooth;
+}
+// Flexão leve de um quadro, em pixels da folha: fx = {torso: desvio horizontal dos ombros, drag: queda/subida do que sobra
+// para fora do corpo (arma, faixa, cabelo), legs: abertura da passada}. Os pés ficam sempre na âncora.
+function flexRow(sheet,fx,y){const h=(sheet.ay-y)/sheet.ay;return Math.round(fx.torso*ease(clamp((h-.34)/.42,0,1)));}
+function flexLeg(sheet,fx,y){return 1-(1-fx.legs)*clamp(1-(sheet.ay-y)/sheet.ay/.36,0,1);}
+function flexCol(sheet,fx,x){const u=sheet.fw/128;return Math.round(fx.drag*clamp((Math.abs(x-sheet.ax)-18*u)/(30*u),0,1));}
+const FLEX=[];
+function flexLayer(i,w,h){const k=FLEX[i];if(k&&k.width===w&&k.height===h){k.getContext('2d').clearRect(0,0,w,h);return k;}return FLEX[i]=sprite(w,h,g=>{g.imageSmoothingEnabled=false;});}
+function drawSheetFlex(c,sheet,anim,dir,frame,x,y,flip,tint,fx){
+  const {fw,fh,ax,ay,scale}=sheet,pad=8,w=fw+pad*2,h=fh+pad*2;
+  if(!Math.round(fx.torso)&&!Math.round(fx.drag)&&fx.legs>.985){drawSheet(c,sheet,anim,dir,frame,x,y,flip,tint);return;}
+  const img=tint?tintSheet(sheet,tint):sheet.img,sx=frame%sheet.frames[anim]*fw,sy=(sheet.rows[anim]+(sheet.dirs[dir]??sheet.dirs.side))*fh;
+  // 1) linhas: ombros atrasam, pernas abrem conforme o passo
+  const a=flexLayer(0,w,h),g=a.getContext('2d'),ankle=ay-Math.round(fh*.1);
+  for(let v=0;v<fh;){const s=flexLeg(sheet,fx,v+1),m=flexRow(sheet,fx,v+1);let n=2; // linhas iguais seguem num bloco só
+    while(v+n<fh&&flexRow(sheet,fx,v+n+1)===m&&flexLeg(sheet,fx,v+n+1)===s)n+=2;
+    g.drawImage(img,sx,sy+v,fw,n,pad+ax-ax*s+m,pad+v,fw*s,n);v+=n;}
+  // 2) colunas: só o que passa da largura do corpo, e nunca abaixo do tornozelo
+  let top=a;
+  if(Math.round(fx.drag)){top=flexLayer(1,w,h);const q=top.getContext('2d'),cut=pad+ankle;
+    q.drawImage(a,0,cut,w,h-cut,0,cut,w,h-cut);q.save();q.beginPath();q.rect(0,0,w,cut);q.clip();
+    for(let u=0;u<w;){const m=flexCol(sheet,fx,u+1-pad);let n=2;while(u+n<w&&flexCol(sheet,fx,u+n+1-pad)===m)n+=2;
+      q.drawImage(a,u,0,n,cut,u,m,n,cut);u+=n;}
+    q.restore();}
+  const smooth=c.imageSmoothingEnabled;c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1);
+  c.drawImage(top,-(ax+pad)*scale,-(ay+pad)*scale,w*scale,h*scale);c.restore();c.imageSmoothingEnabled=smooth;
 }
 // silhueta de uma cor só (rastro do dash, flash de dano), criada uma vez por folha
 function tintSheet(sheet,color){

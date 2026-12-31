@@ -1,6 +1,6 @@
 // Arte opcional dos monstros: grade de quadros 64x64 com os pés em (32,58), olhando para a direita.
 // Linhas: 0 parado, 1 andando, 2 preparando, 3 golpe, 4 recuperando (linha ausente usa a 0). Colunas: quadros da animação.
-const MOB_ART={w:64,h:64,ax:32,ay:58,rows:{idle:0,chase:1,wind:2,strike:3,rest:4},fps:{idle:5,chase:9,wind:8,strike:14,rest:6}};
+const MOB_ART={w:64,h:64,ax:32,ay:58,rows:{idle:0,chase:1,return:1,wind:2,strike:3,rest:4},fps:{idle:5,chase:9,return:9,wind:8,strike:14,rest:6}};
 for(const key of ['melee','venom','fire'])ASSETS.load('mob_'+key,`assets/mobs/${key}.png`);
 // Monstros: ocioso -> perseguir -> preparar (telegraph) -> golpear -> recuperar
 class Monster{
@@ -26,10 +26,17 @@ class Monster{
   walk(p,v){const l=dist(this,p);if(l>6){this.wx=(p.x-this.x)/l*v;this.wz=(p.z-this.z)/l*v;this.look_(p);}}
   update(dt,hero){
     if(!this.alive){if(!this.noRespawn&&(this.t-=dt)<=0&&dist(this.home,hero)>120)this.spawn();return;}
+    if(this.state==='idle'&&!this.provoked&&dist(this,hero)>900)return; // longe de tudo: dorme
     this.t+=dt;this.hurt-=dt;this.broken-=dt;this.sq=damp(this.sq,0,11,dt);
     this.x+=this.kx*dt;this.z+=this.kz*dt;const slow=Math.exp(-11*dt);this.kx*=slow;this.kz*=slow;
-    const d=hero.dying?Infinity:dist(this,hero);this.wx=this.wz=0; // herói caído não é alvo
-    if(this.state==='idle'){if(d<this.sight||this.provoked)this.set('chase');else this.walk(this.patrol(),38);} // sem alvo: ronda em volta do ponto de origem
+    const safe=Zones.safe(hero),d=hero.dying||safe?Infinity:dist(this,hero);this.wx=this.wz=0; // herói caído ou na cidade não é alvo
+    if(safe&&(this.state==='chase'||this.state==='wind'||this.state==='strike')){this.mark=null;this.provoked=false;this.set('return');}
+    // passou do limite da coleira: desiste e volta para casa
+    else if((this.state==='chase'||this.state==='rest')&&dist(this,this.home)>this.leash){this.provoked=false;this.set('return');}
+    if(this.state==='return'){
+      if(dist(this,this.home)<40||this.t>9){if(this.t>9)Object.assign(this,this.home);this.hp=this.max;this.provoked=false;this.set('idle');}
+      else this.walk(this.home,this.pace*1.25);
+    }else if(this.state==='idle'){if(!safe&&(d<this.sight||this.provoked))this.set('chase');else this.walk(this.patrol(),38);} // sem alvo: ronda em volta do ponto de origem
     else if(this.state==='chase'){
       if(d>380){this.provoked=false;this.set('idle');}
       else if(this.keep&&d<this.keep){this.walk({x:this.x*2-hero.x,z:this.z*2-hero.z},this.pace*.8);this.look_(hero);} // atirador recua
@@ -38,7 +45,7 @@ class Monster{
     else if(this.state==='strike'){this.during(dt);if(this.t>.22){this.mark=null;this.set('rest');}}
     else if(this.t>this.recover)this.set('chase');
     // separação antecipada: quem anda abre espaço e cerca o herói em vez de formar um bolo
-    if(this.state==='chase'||this.state==='idle')for(const o of G.mobs){
+    if(this.state==='chase'||this.state==='idle')for(const o of G.mobs){ // quem volta para casa não desvia
       if(o===this||!o.alive)continue;
       const n=dist(this,o),room=this.r+o.r+72;
       if(n<room){const k=(room-n)/room*this.pace*1.8/(n||1);this.wx+=(n?this.x-o.x:1)*k;this.wz+=(this.z-o.z)*k;}
@@ -56,7 +63,7 @@ class Monster{
       const ux=hero.vx/hv,uz=hero.vz/hv,rx=this.x-hero.x,rz=this.z-hero.z;
       if(rx*ux+rz*uz>0){const side=rz*ux-rx*uz<0?-1:1;this.x-=uz*side*110*dt;this.z+=ux*side*110*dt;}
     }
-    collide(this,this.r);
+    Zones.keepOut(this);collide(this,this.r);
     // passada pela distância andada e inclinação que acompanha a velocidade, sem trancos
     const v=Math.hypot(this.vx,this.vz);this.phase+=v*dt*6.283/52;
     this.gaitK=damp(this.gaitK,Math.min(1,v/this.pace),10,dt);this.lean=damp(this.lean,clamp(this.vx/this.pace,-1,1)*.08,8,dt);
@@ -70,7 +77,7 @@ class Monster{
     let row=rows[this.state]||0;if((row+1)*h>img.height)row=0;
     const n=Math.floor(img.width/w),once=this.state==='wind'||this.state==='strike';
     // preparo e golpe tocam uma vez; andar segue a distância percorrida (sem patinar)
-    const i=once?Math.min(n-1,Math.floor(this.t*fps[this.state])):this.state==='chase'?Math.floor(this.phase/6.283*n)%n:Math.floor((this.state==='rest'?this.t:G.t)*fps[this.state])%n;
+    const i=once?Math.min(n-1,Math.floor(this.t*fps[this.state])):this.state==='chase'||this.state==='return'?Math.floor(this.phase/6.283*n)%n:Math.floor((this.state==='rest'?this.t:G.t)*fps[this.state])%n;
     const o=toScreen(this.x,this.z),k=this.scale;
     c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(o.x),Math.round(o.y));if(this.face<0)c.scale(-1,1);
     c.drawImage(img,i*w,row*h,w,h,-ax*k,-ay*k,w*k,h*k);c.restore();
@@ -107,6 +114,7 @@ const Shots={list:[],
   add(s){if(this.list.length>=12)this.list.shift();this.list.push({...s,d:0,spark:0});},
   clear(){this.list.length=0;},
   update(dt,hero){
+    if(Zones.safe(hero))this.clear(); // nada atinge quem está na cidade
     for(const s of [...this.list]){
       if(!this.list.includes(s))continue; // o herói morreu neste quadro e a lista foi limpa
       s.d+=s.speed*dt;const k=Math.min(1,s.d/s.len),x=s.x+Math.cos(s.a)*s.len*k,z=s.z+Math.sin(s.a)*s.len*k;

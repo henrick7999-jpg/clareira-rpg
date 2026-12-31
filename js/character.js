@@ -10,6 +10,7 @@ class Hero{
   constructor(){Object.assign(this,{...SPAWN,r:16,face:Math.PI/2,walk:0,phase:0,atk:null,queued:false,combo:0,comboT:0,cd:0,spin:0,hurt:0,
     target:null,engage:false,dest:null,stuck:0,dash:0,dashCd:0,dashDir:null,ghosts:[],ghostT:0,boost:0,vx:0,vz:0,aimA:Math.PI/2,buf:{dash:0,skill:0,attack:0,crush:0},
     crush:null,crushCd:0,crushPose:0,sq:0,lean:0,moving:false,shown:null,prev:null,blend:0,running:false,spark:0,gait:0,lunge:null,pvx:0,
+    body:{torso:0,tv:0,drag:0,dv:0,step:.7,dir:1,on:1,v:0,face:Math.PI/2},still:0,wish:false,
     dust:[],dying:null,gender:savedGender(),level:1,xp:0,points:0,stamina:100,attr:{STR:5,DEX:5,CON:5,INT:5,WIT:5}});this.hp=this.maxHp;}
   get maxHp(){return 50+this.attr.CON*10;}
   get damage(){return (6+this.attr.STR*2)*(this.boost>0?1.35:1);}
@@ -166,15 +167,40 @@ class Hero{
     if(this.dest&&Math.hypot(this.dest.x-this.x,(this.dest.z-this.z)/1.4)<50)steer(this,wx,wz,PHYS.accel,PHYS.brake,dt);
     else steerArc(this,wx,wz,dt);
     this.x+=this.vx*dt;this.z+=this.vz*dt*1.4;collide(this,this.r);
-    const speed=Math.hypot(this.vx,this.vz);
+    const speed=Math.hypot(this.vx,this.vz);this.wish=Math.hypot(wx,wz)>20;
     if(dt)this.gait=Math.hypot(this.x-bx,(this.z-bz)/1.4)/dt; // o que o corpo andou de fato
     const l=this.lunge;
     if(l&&dt){const k=Math.min(l.left,l.v*dt);this.x+=l.x*k;this.z+=l.z*k;collide(this,this.r);if((l.left-=k)<=.01)this.lunge=null;}
     // desiste se um obstáculo travar o caminho
     if(this.dest&&dt){this.stuck=speed>30&&Math.hypot(this.x-bx,(this.z-bz)/1.4)<speed*dt*.25?this.stuck+dt:0;if(this.stuck>.4){this.dest=null;this.stuck=0;}}
     if(this.atk||this.crush||this.crushPose>0)this.face=turnTo(this.face,this.aimA,PHYS.aimTurn*dt);
-    else if(speed>20)this.face=turnTo(this.face,Math.atan2(this.vz*1.4,this.vx),PHYS.turn*dt);
-    else if(face!==null)this.face=turnTo(this.face,face,PHYS.turn*dt);
+    else if(speed>20)this.turnSoft(Math.atan2(this.vz*1.4,this.vx),dt);
+    else if(face!==null)this.turnSoft(face,dt);
+  }
+  // giro curto: arranca rápido (até 18 rad/s) e assenta sem tranco
+  turnSoft(to,dt){
+    const d=Math.atan2(Math.sin(to-this.face),Math.cos(to-this.face));
+    this.face+=clamp(d*(1-Math.exp(-28*dt)),-18*dt,18*dt);
+  }
+  // inércia secundária: duas molas pouco amortecidas (ombros; arma, faixa e cabelo, mais lentas). Só desenho
+  updateBody(dt,speed){
+    if(!dt)return;
+    const b=this.body,s=this.sheet.sway||{torso:1,drag:1,roll:.8,stiff:1},dir=this.shown?.dir;
+    const busy=this.atk||this.crush||this.crushPose>0||this.spin>0||this.dash>0;
+    const push=clamp((this.vx-this.pvx)/dt/PHYS.accel,-1,1),gain=clamp((speed-b.v)/dt/PHYS.accel,-1,1);
+    const spin=Math.min(1,Math.abs(Math.atan2(Math.sin(this.face-b.face),Math.cos(this.face-b.face)))/dt/12);
+    b.v=speed;b.face=this.face;
+    const roll=this.walking&&dir!=='side'?Math.sin(this.phase)*s.roll*this.walk:0;
+    const beat=this.walking?Math.sin(this.phase*2)*15*this.walk:0; // a mola lenta reduz isto a ~1px, atrasado em relação ao passo
+    const toT=-push*3*s.torso+roll,toD=(-gain*3.4-spin*1.6+beat)*s.drag;
+    b.tv+=((toT-b.torso)*190*s.stiff-b.tv*19)*dt;b.torso=clamp(b.torso+b.tv*dt,-4,4);
+    b.dv+=((toD-b.drag)*95*s.stiff-b.dv*11)*dt;b.drag=clamp(b.drag+b.dv*dt,-5,5);
+    b.on=damp(b.on,busy?0:1,busy?40:12,dt); // golpes e dash usam a folha pura
+  }
+  // flexão na orientação da folha; a abertura das pernas só existe onde a passada aparece de lado
+  flex(p){
+    const b=this.body,k=b.on/this.sheet.scale,open=this.sheet.strideX?.[p.dir];
+    return {torso:b.torso*k*(p.flip?-1:1),drag:b.drag*k,legs:p.anim==='run'&&open?b.step*open:1};
   }
   update(dt){
     this.cd=Math.max(0,this.cd-dt);this.dashCd=Math.max(0,this.dashCd-dt);this.boost=Math.max(0,this.boost-dt);
@@ -188,8 +214,14 @@ class Hero{
     const speed=this.dash>0?0:Math.hypot(this.vx,this.vz);
     this.walk=damp(this.walk,this.atk?0:Math.min(1,speed/this.moveSpeed),14,dt);
     // um ciclo de 4 quadros a cada PHYS.stride px andados: os pés não patinam
-    const walking=this.dash<=0&&!this.atk&&this.gait>14;
-    if(walking){if(!this.walking)this.phase=Math.PI/2;this.phase+=this.gait*dt*6.283/(lerp(PHYS.stride*.7,PHYS.stride,clamp(this.gait/this.moveSpeed,0,1))*(this.sheet?.stride||1));} // passo curto = cadência maior, mesma velocidade // sai já em passada
+    // tolerância curta: inverter a direção passa pela velocidade zero sem piscar para a pose parada
+    this.still=this.gait>14?0:this.still+dt;
+    const walking=this.dash<=0&&!this.atk&&(this.gait>14||(this.walking&&this.wish&&this.still<.08)),b=this.body;
+    // passo curto ao arrancar e frear, inteiro em velocidade: as pernas desenhadas abrem na mesma medida (ver flex)
+    b.step=walking&&!this.walking?.7:damp(b.step,lerp(.7,1,clamp(this.gait/this.moveSpeed,0,1)),16,dt);
+    const reach=this.sheet.strideDir?.[this.shown?.dir]??1;b.dir=walking&&!this.walking?reach:damp(b.dir,reach,16,dt);
+    if(walking){if(!this.walking)this.phase=Math.PI/2; // sai já em passada
+      this.phase+=this.gait*dt*6.283/(PHYS.stride*b.step*b.dir*(this.sheet.stride||1));}
     this.walking=walking;
     if(this.crush&&(this.crush.t+=dt)>=PHYS.crushWind)this.crushImpact();
     // squash & stretch volta a 1 sozinho; inclinação segue a velocidade
@@ -202,6 +234,7 @@ class Hero{
     else if(this.spin>0)tilt=Math.sin((1-this.spin/SPIN)*6.283)*.09;
     else if(this.atk)tilt=Math.cos(this.aimA)*(this.atk.hit?.09:-.05);
     else if(dt)tilt+=clamp((this.vx-this.pvx)/dt/PHYS.accel,-1,1)*.05;
+    this.updateBody(dt,speed);
     this.pvx=this.vx;
     this.lean=damp(this.lean,tilt,14,dt);
     if(this.running&&this.dash<=0&&speed<this.moveSpeed*.55){this.running=false;this.puff(7,95);} // freada
@@ -292,7 +325,7 @@ class Hero{
     if(behind)this.drawSash(c);
     this.drawBladeFx(c,o,p);
     const mix=this.prev?this.blend/.08:0; // pose anterior some por baixo da nova
-    if(mix>0){const q=this.prev;c.save();c.globalAlpha=mix;drawSheet(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip);c.restore();}
+    if(mix>0){const q=this.prev;c.save();c.globalAlpha=mix;drawSheetFlex(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip,null,this.flex(q));c.restore();}
     c.save();c.globalAlpha*=1-mix*.5;this.drawBody(c,o,p);c.restore();
     if(this.hurt>0){c.save();c.globalAlpha=clamp(this.hurt*4,0,.85);this.drawBody(c,o,p,'#ffffff');c.restore();}
     if(!behind)this.drawSash(c);
@@ -301,7 +334,7 @@ class Hero{
   }
   // correndo: tronco e cabeça sobem e descem 2px sobre as pernas (vale para qualquer folha, inclusive PNG)
   drawBody(c,o,p,tint){
-    const sh=this.sheet,draw=()=>drawSheet(c,sh,p.anim,p.dir,p.frame,o.x,o.y,p.flip,tint),dip=this.bob;
+    const sh=this.sheet,fx=this.flex(p),draw=()=>drawSheetFlex(c,sh,p.anim,p.dir,p.frame,o.x,o.y,p.flip,tint,fx),dip=this.bob;
     if(!dip){draw();return;}
     const waist=o.y-Math.round(sh.ay*sh.scale*.36);
     c.save();c.beginPath();c.rect(o.x-200,waist,400,200);c.clip();draw();c.restore();
@@ -317,7 +350,7 @@ class Hero{
   drawBladeFx(c,o,p){
     const sh=this.sheet,row=sh.glow&&sh.glow[sh.rows[p.anim]+sh.dirs[p.dir]];if(!row)return; // PNG externo sem coordenadas
     const f=p.frame%sh.frames[p.anim],g=row[f],hot=this.boost>0,col=hot?'#ffc04a':'#8fe8ff';
-    const at=(x,y)=>[o.x+(x-sh.ax)*sh.scale*(p.flip?-1:1),o.y+(y-sh.ay)*sh.scale];
+    const fx=this.flex(p),at=(x,y)=>[o.x+(x+flexRow(sh,fx,y)-sh.ax)*sh.scale*(p.flip?-1:1),o.y+(y+flexCol(sh,fx,x)-sh.ay)*sh.scale]; // o brilho acompanha a lâmina
     // rastro: leque entre a ponta do quadro anterior e a atual
     const cut=(sh.attackSplit||this.split(sh.frames.attack))[0];
     if(p.anim==='attack'&&f>=cut&&this.spin<=0){

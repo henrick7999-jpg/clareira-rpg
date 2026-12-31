@@ -1,9 +1,8 @@
 // Terreno: tamanho do mapa, lagos, faixas de areia e água animada. Coordenadas do mundo (x,z).
 const MAP={
-  R:1000,                 // meio-diagonal do losango
+  R:WORLD.R,              // tamanho e lagos ficam em zones.js
   wet:24,sand:52,         // distância da margem (px) até o fim da areia molhada e da seca
-  // cada lago é a união de círculos [x, z, raio]; na tela viram elipses 2:1
-  lakes:[[-600,60,150],[-560,180,100],[620,-80,150],[560,-200,90],[250,560,130],[-300,520,110]],
+  lakes:WORLD.lakes,      // na tela os círculos viram elipses 2:1
   foam:[],ripples:[],
   // distância até a água: negativa dentro dela. A ondulação deixa a margem irregular
   sdf(x,z){

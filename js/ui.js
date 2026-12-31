@@ -53,7 +53,7 @@ function ui(){
   set('attrs',JSON.stringify([hero.attr,hero.points]),el=>{
     el.innerHTML=`<small>Pontos: ${hero.points}</small>`+Object.entries(hero.attr).map(([k,v])=>`<div><span>${k} ${v}</span><button data-k="${k}" ${hero.points?'':'disabled'}>+</button></div>`).join('');});
   set('genderBtn',hero.gender,el=>{el.textContent=hero.gender==='f'?'♀ Feminino':'♂ Masculino';});
-  const left=G.mobs.filter(m=>m.alive).length,done=Stage.state==='done';
+  const left=Stage.mobs.filter(m=>m.alive).length,done=Stage.state==='done';
   set('stage',[Stage.n,Stage.state,left].join(),el=>{
     el.textContent=done?`${Stage.name} · concluída`:Stage.state==='open'?`Etapa ${Stage.n}/${Stage.total} · passagem aberta ▲`:`${Stage.name} · ${Stage.n}/${Stage.total} · restam ${left}`;
     el.style.color=done?'#ffe08a':Stage.state==='open'?'#9dffc4':'#cfd8e8';});
@@ -80,24 +80,51 @@ function step(dt){
   if(Stage.busy){Stage.update(dt,hero);return dt;} // mundo parado: nada de dano, recarga ou veneno no meio da troca
   Controls.update(dt);hero.update(dt);Items.update(dt);
   for(const m of G.mobs)m.update(dt,hero);
-  Quest.update(hero);Stage.update(dt,hero);
+  Quest.update(hero);Stage.update(dt,hero);Zones.update(dt,hero);
   G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);clampCam();
   G.shake=Math.max(0,(G.shake||0)-dt);
   return dt;
 }
+// só desenha monstros perto da tela (os projéteis e áreas de golpe vão junto)
+function onScreen(m){const s=toScreen(m.x,m.z),v=CAMERA.view();return s.x>v.l-280&&s.x<v.r+280&&s.y>v.t-200&&s.y<v.b+280;}
+// minimapa no próprio canvas, logo abaixo da missão (não mexe no layout da HUD)
+const Minimap={base:null,y:0,at:0,
+  size(){return G.w<700||G.h<500?84:150;},
+  draw(c){
+    const w=this.size(),h=w/2,k=w/2/G.R;
+    if(!this.base||this.base.width!==w*2){ // fundo fixo: terreno, lagos e zonas
+      this.base=sprite(w*2,h*2,g=>{g.scale(2,2);g.translate(w/2,h/2);g.scale(k,k/2);
+        g.beginPath();g.moveTo(-G.R,0);g.lineTo(0,-G.R);g.lineTo(G.R,0);g.lineTo(0,G.R);g.closePath();g.fillStyle='rgba(14,22,34,.82)';g.fill();g.lineWidth=1.5/k;g.strokeStyle='#c29a5a';g.stroke();g.clip();
+        g.fillStyle='#2f6d86';for(const [x,z,r] of MAP.lakes){g.beginPath();g.arc(x,z,r,0,7);g.fill();}
+        for(const z of WORLD.zones){g.beginPath();g.arc(z.x,z.z,z.r,0,7);g.globalAlpha=.3;g.fillStyle=z.color;g.fill();g.globalAlpha=1;g.strokeStyle=z.color;g.lineWidth=1/k;g.stroke();}
+        g.strokeStyle='#8a93a6';g.lineWidth=2/k;for(const [x0,x1,z] of WORLD.roads){g.beginPath();g.moveTo(x0,z);g.lineTo(x1,z);g.stroke();}});
+    }
+    if(G.t>=this.at){this.at=G.t+.4;this.y=$('quest').getBoundingClientRect().bottom+8;}
+    const x=G.w-w-10,y=this.y,dot=(p,r,color)=>{c.beginPath();c.arc(x+w/2+p.x*k,y+h/2+p.z*k/2,r,0,7);c.fillStyle=color;c.fill();};
+    c.drawImage(this.base,x,y,w,h);
+    for(const m of G.mobs)if(m.alive&&dist(m,hero)<760)dot(m,m===hero.target?2.8:1.8,m===hero.target?'#ffd23f':'#ff5a5a');
+    if(Stage.state==='open')dot(STAGE.gate,3,'#9dffc4');
+    if(Quest.page)dot(Quest.page,2.6,'#ffd766');
+    dot(hero,3.4,'#0b0f1a');dot(hero,2.3,'#ffffff');
+  }
+};
+cv.addEventListener('wheel',e=>{e.preventDefault();CAMERA.set(CAMERA.zoom*(e.deltaY>0?.92:1.087));},{passive:false});
 function draw(dt){
   ctx.fillStyle='#39486a';ctx.fillRect(0,0,G.w,G.h);
   ctx.save();if(G.shake>0)ctx.translate(Math.round((Math.random()-.5)*G.shake*24),Math.round((Math.random()-.5)*G.shake*18));
   Scenery.drawGround(ctx);
-  for(const m of G.mobs)if(m.alive)m.telegraph(ctx);
+  const near=G.mobs.filter(onScreen);
+  for(const m of near)if(m.alive)m.telegraph(ctx);
   Controls.drawMarkers(ctx);
   const list=Scenery.props.map(p=>({z:p.z,f:()=>Scenery.drawProp(ctx,p,hero)}));
   list.push({z:hero.z,f:()=>hero.draw(ctx)});
   list.push({z:STAGE.gate.z,f:()=>Scenery.drawGate(ctx)});
-  for(const m of G.mobs)list.push({z:m.z,f:()=>m.draw(ctx)});
+  for(const m of near)list.push({z:m.z,f:()=>m.draw(ctx)});
+  for(const e of Zones.exits())list.push({z:e.z,f:()=>Zones.drawExit(ctx,e)});
   if(Quest.page)list.push({z:Quest.page.z,f:()=>Quest.drawPage(ctx)});
   list.sort((a,b)=>a.z-b.z).forEach(o=>o.f());
   drawFx(ctx,dt);Scenery.drawMotes(ctx);ctx.restore();
+  Zones.drawBanner(ctx);Minimap.draw(ctx);
   if(Stage.busy){ // escurece, troca de etapa no escuro e volta
     const k=clamp(Stage.t/STAGE.fade,0,1),a=Stage.state==='leaving'?k:1-k;
     ctx.save();ctx.globalAlpha=a;ctx.fillStyle='#0b0f1a';ctx.fillRect(0,0,G.w,G.h);
