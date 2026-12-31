@@ -252,7 +252,16 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
     const o=toScreen(0,0),t=c.getTransform(),snap=(v,off,s)=>(Math.round(off+v*s)-off)/s,ox=snap(o.x-G.R-20,t.e,t.a),oy=snap(o.y-this.oy,t.f,t.d);
     for(const k of this.chunks){const x=ox+k.x,y=oy+k.y;if(x<view.r+8&&y<view.b+8&&x+k.w>view.l-8&&y+k.h>view.t-8)c.drawImage(k.img,x,y,k.w,k.h);}
     drawDecals(c);
+    this.drawHeroShade(c);
     this.drawGuide(c);
+  },
+  // escurece o chão sob o herói enquanto ataca ou usa o dash (e sob cada pós-imagem), com entrada e saída suaves
+  drawHeroShade(c){
+    const busy=hero.atk||hero.crush||hero.crushPose>0||hero.spin>0||hero.dash>0,step=clamp(G.t-(this.shadeT||0),0,.05);this.shadeT=G.t;
+    this.shadeK=approach(this.shadeK||0,busy?1:0,step*(busy?14:6));
+    for(const g of hero.ghosts){const s=toScreen(g.x,g.z);c.globalAlpha=Math.max(0,1-g.t/.32)*.7;soft(c,s.x,s.y,44,20);}
+    if(this.shadeK){const o=toScreen(hero.x,hero.z);c.globalAlpha=this.shadeK;soft(c,o.x,o.y,86,40);soft(c,o.x,o.y,52,25);}
+    c.globalAlpha=1;
   },
   // trilha de pontos dourados até o item de missão caído
   drawGuide(c){
@@ -438,10 +447,10 @@ function drawFx(c,dt){
       for(const p of f.burst){const d=f.r*p.d*(.4+k),s=toScreen(f.x+Math.cos(p.a)*d,f.z+Math.sin(p.a)*d,Math.sin(k*Math.PI)*30*(1-p.d*.5));blob(c,s.x,s.y,p.s,p.s*.8,f.color,1.5);}}
     else{const span=f.full?6.28:2.6,head=1-(1-Math.min(1,k*2.2))**3,tail=k*k*.8;
       // crescente afinado: camada = [largura, cor, opacidade, brilho]
-      for(const [wd,col,al,glow] of [[40,f.color,.3,16],[26,f.color,.85,8],[10,'#fff',1,4]]){
+      for(const [wd,col,al,glow,out=0] of [[50,'#0b1330',.6,0,4],[40,f.color,.45,16],[26,f.color,.85,8],[10,'#fff',1,4]]){
         c.beginPath();
         for(let n=0;n<=48;n++){const i=n<=24?n:48-n,u=i/24,ang=f.a+f.dir*span*(lerp(tail,head,u)-.5);
-          const rr=n<=24?f.r+4:f.r+4-wd*Math.sin(Math.PI*Math.pow(u,1.4)*.92),p=toScreen(f.x+Math.cos(ang)*rr,f.z+Math.sin(ang)*rr,32);
+          const rr=n<=24?f.r+4+out:f.r+4+out-wd*Math.sin(Math.PI*Math.pow(u,1.4)*.92),p=toScreen(f.x+Math.cos(ang)*rr,f.z+Math.sin(ang)*rr,32);
           n?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y);}
         c.globalAlpha=al*(1-k*k);c.fillStyle=col;c.shadowColor=f.color;c.shadowBlur=glow;c.fill();
       }}
