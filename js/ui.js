@@ -1,0 +1,92 @@
+// HUD (metal escuro + filete dourado) e laço principal
+const cv=document.getElementById('game'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const resize=()=>{const d=Math.min(2,devicePixelRatio||1);G.w=innerWidth;G.h=innerHeight;cv.width=G.w*d;cv.height=G.h*d;cv.style.width=G.w+'px';cv.style.height=G.h+'px';ctx.setTransform(d,0,0,d,0,0);};
+addEventListener('resize',resize);resize();Scenery.build();
+const hero=new Hero();
+G.mobs=[new Stalker(170,-90),new Stalker(-230,40),new Stalker(60,260),new Colossus(-60,-280),new Colossus(310,20)];
+Controls.init(cv,hero);
+
+// ícones desenhados em canvas, sem arquivos externos
+const ICONS={
+  potion:c=>{poly(c,[[13,4],[19,4],[19,11],[25,19],[23,28],[9,28],[7,19],[13,11]],'#d9e6f2',2);poly(c,[[9,19],[23,19],[22,26],[10,26]],'#e8564a',0);blob(c,16,4,4,2.5,'#a5793f',1.5);},
+  scroll:c=>{poly(c,[[8,6],[24,6],[24,26],[8,26]],'#f0dfb4',2);for(const y of [6,26])blob(c,16,y,11,3,'#c9a45c',1.5);poly(c,[[17,9],[12,17],[16,17],[14,24],[21,14],[17,14]],'#d9602f',1);},
+  attack:c=>{poly(c,[[24,3],[29,3],[29,8],[13,24],[8,19]],'#e6eefc',2);limb(c,[{x:5,y:18},{x:14,y:27}],2.5,'#d8ad55');limb(c,[{x:9,y:23},{x:4,y:28}],2.5,'#8a6b4a');},
+  skill:c=>{c.lineCap='round';for(const [w,col] of [[8,INK],[4,'#9fe4ff']]){c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.arc(16,16,10,.4,5.2);c.stroke();}poly(c,[[21,2],[29,10],[19,11]],'#9fe4ff',1.5);},
+  crush:c=>{poly(c,[[13,2],[19,2],[19,16],[24,16],[16,25],[8,16],[13,16]],'#ffd08a',2);limb(c,[{x:3,y:29},{x:11,y:26},{x:16,y:30},{x:21,y:26},{x:29,y:29}],1.6,'#ff8a4a');},
+  dash:c=>{for(const x of [3,13])poly(c,[[x,7],[x+7,7],[x+15,16],[x+7,25],[x,25],[x+8,16]],'#cfe0ff',2);}
+};
+const slotHtml=(id,key,icon,label)=>`<button class="slot" id="${id}" aria-label="${label}" title="${label}">${icon?`<canvas width="32" height="32" data-icon="${icon}"></canvas>`:''}<kbd>${key}</kbd><em></em><span class="nm">${label.split(' ')[0]}</span></button>`;
+$('quick').innerHTML=Items.slots.map((s,i)=>slotHtml('item'+i,i+1,s&&s.id,s?s.name:'Vazio')).join('');
+$('actions').innerHTML=slotHtml('bNext','Tab','','Próximo alvo')+slotHtml('bSkill','Q','skill','Giro cortante')+slotHtml('bCrush','R','crush','Armor Crush')+slotHtml('bDash','E','dash','Esquiva (Espaço)')+slotHtml('bAtk','F','attack','Atacar');
+$('bNext').insertAdjacentHTML('afterbegin','<span>Alvo</span>');$('bNext').querySelector('.nm').remove();$('bCrush').querySelector('.nm').textContent='Crush';
+for(const k of document.querySelectorAll('canvas[data-icon]'))ICONS[k.dataset.icon](k.getContext('2d'));
+// pointerdown: responde na hora, aceita multitoque e não rouba o foco do teclado
+const press=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn();});
+press('bAtk',()=>Controls.attack());press('bSkill',()=>hero.skill());press('bCrush',()=>hero.crushStart());press('bDash',()=>hero.dashStart());press('bNext',()=>Controls.nextTarget());
+Items.slots.forEach((s,i)=>press('item'+i,()=>Items.use(i,hero)));
+press('attrBtn',()=>$('attrs').classList.toggle('open'));
+press('questHead',()=>$('quest').classList.toggle('closed'));
+if(innerWidth<700||innerHeight<500)$('quest').classList.add('closed');
+$('attrs').addEventListener('pointerdown',e=>{e.preventDefault();if(e.target.dataset.k)hero.spend(e.target.dataset.k);});
+
+// só toca no DOM quando o valor muda
+const cache={};
+const set=(id,key,fn)=>{if(cache[id]!==key){cache[id]=key;fn($(id));}};
+const bar=(cls,v,m,label)=>`<div class="bar ${cls}"><i style="width:${clamp(100*v/m,0,100)}%"></i><b>${label}</b></div>`;
+const cool=(id,v,max,extra='')=>{const p=Math.round(100*v/max);set(id,p+'|'+extra,el=>{el.style.setProperty('--cd',p+'%');el.querySelector('em').textContent=extra;});};
+function ui(){
+  const hp=Math.max(0,Math.ceil(hero.hp)),boost=Math.ceil(hero.boost);
+  set('vitals',[hp,hero.maxHp,hero.xp,hero.level,hero.stamina,boost].join(),el=>{
+    // nível no medalhão, com o anel mostrando a experiência
+    el.innerHTML=`<div class="lvl" style="--xp:${Math.round(100*hero.xp/hero.nextXp)}%" title="XP ${hero.xp}/${hero.nextXp}"><b>${hero.level}</b></div><div class="info">`+
+      `<header><strong>Vigia</strong>${boost?`<span class="buff">Boost ${boost}s</span>`:`<small>XP ${hero.xp}/${hero.nextXp}</small>`}</header>`+
+      bar('hp',hp,hero.maxHp,`${hp}/${hero.maxHp}`)+`<div class="bar st" title="Stamina ${hero.stamina}/100"><i style="width:${hero.stamina}%"></i></div></div>`;});
+  set('attrBtn',hero.points,el=>{el.textContent=hero.points?`Atributos +${hero.points}`:'Atributos';el.classList.toggle('hot',!!hero.points);});
+  set('attrs',JSON.stringify([hero.attr,hero.points]),el=>{
+    el.innerHTML=`<small>Pontos: ${hero.points}</small>`+Object.entries(hero.attr).map(([k,v])=>`<div><span>${k} ${v}</span><button data-k="${k}" ${hero.points?'':'disabled'}>+</button></div>`).join('');});
+  const t=hero.target;
+  set('target',t?[t.name,t.hp].join():'',el=>{
+    el.hidden=!t;if(t)el.innerHTML=`<header><small>Nv ${t.lvl}</small><strong>${t.name}</strong></header>`+bar('hp',t.hp,t.max,`${Math.max(0,t.hp)}/${t.max}`);});
+  set('questBody',[Math.min(Quest.kills,Quest.goal),Quest.hasPage,!!Quest.page,Quest.used,Quest.done].join(),el=>{
+    const li=(ok,txt)=>`<li class="${ok?'ok':''}">${txt}</li>`;
+    if(Quest.done)$('quest').classList.add('closed');
+    el.innerHTML=Quest.done?'<li class="ok">Concluída! Recompensa recebida.</li>':
+      li(Quest.kills>=Quest.goal,`Derrote monstros ${Math.min(Quest.kills,Quest.goal)}/${Quest.goal}`)+
+      li(Quest.hasPage,Quest.page?'Pegue a página no chão':'Colete a página da Biblioteca')+
+      li(Quest.used,'Use um consumível (1 ou 2)');});
+  Items.slots.forEach((s,i)=>cool('item'+i,s?s.cd:0,s?s.max:1,s?'×'+s.n:''));
+  cool('bSkill',hero.cd,hero.cooldown,hero.cd>0?hero.cd.toFixed(1):'');
+  cool('bCrush',hero.crushCd,PHYS.crushCd,hero.crushCd>0?hero.crushCd.toFixed(1):'');
+  cool('bDash',hero.dashCd,2.2,hero.dashCd>0?hero.dashCd.toFixed(1):'');
+}
+
+let prev=performance.now();
+function step(dt){
+  if(G.stop>0){G.stop-=dt;dt=0;} // hit-stop
+  G.t+=dt;
+  Controls.update(dt);hero.update(dt);Items.update(dt);
+  for(const m of G.mobs)m.update(dt,hero);
+  Quest.update(hero);
+  G.cam.x=damp(G.cam.x,hero.x,6,dt);G.cam.z=damp(G.cam.z,hero.z,6,dt);
+  G.shake=Math.max(0,(G.shake||0)-dt);
+  return dt;
+}
+function draw(dt){
+  ctx.fillStyle='#39486a';ctx.fillRect(0,0,G.w,G.h);
+  ctx.save();if(G.shake>0)ctx.translate(Math.round((Math.random()-.5)*G.shake*24),Math.round((Math.random()-.5)*G.shake*18));
+  Scenery.drawGround(ctx);
+  for(const m of G.mobs)if(m.alive)m.telegraph(ctx);
+  Controls.drawMarkers(ctx);
+  const list=Scenery.props.map(p=>({z:p.z,f:()=>Scenery.drawProp(ctx,p,hero)}));
+  list.push({z:hero.z,f:()=>hero.draw(ctx)});
+  for(const m of G.mobs)list.push({z:m.z,f:()=>m.draw(ctx)});
+  if(Quest.page)list.push({z:Quest.page.z,f:()=>Quest.drawPage(ctx)});
+  list.sort((a,b)=>a.z-b.z).forEach(o=>o.f());
+  drawFx(ctx,dt);Scenery.drawMotes(ctx);ctx.restore();
+}
+function frame(now){
+  const dt=step(Math.min(.05,(now-prev)/1000));prev=now;
+  draw(dt);ui();requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

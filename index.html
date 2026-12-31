@@ -1,0 +1,55 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Clareira — piloto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<style>
+:root{--metal:linear-gradient(180deg,#2b2433e6,#17131ee6);--orb:radial-gradient(circle at 35% 28%,#4f9a86,#1f4a47 72%);--edge:#c29a5a;--gold:#f2cc74;--text:#f7f1e6}
+body{margin:0;overflow:hidden;background:#39486a;font:600 12px Trebuchet MS,sans-serif;color:var(--text);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block}#game{touch-action:none}
+.panel{position:fixed;box-sizing:border-box;background:var(--metal);border:1px solid #7a6444;border-radius:10px;box-shadow:0 0 0 2px #050c14,0 3px 8px #0008;padding:6px 9px}
+.panel header{display:flex;gap:6px;align-items:baseline;margin-bottom:4px;white-space:nowrap}.panel strong{color:#fff;letter-spacing:.04em}small{color:var(--gold)}
+#vitals{left:10px;top:10px;width:220px;display:flex;gap:9px;align-items:center}.info{flex:1;min-width:0}.info header small{margin-left:auto;font-size:10px}
+.lvl{flex:none;width:46px;height:46px;border-radius:50%;padding:4px;background:conic-gradient(#7ee05a var(--xp),#1c3a2c 0);box-shadow:0 0 0 2px #050c14}
+.lvl b{display:grid;place-items:center;width:100%;height:100%;border-radius:50%;background:var(--orb);font-size:17px;text-shadow:0 1px 2px #000}.buff{margin-left:auto;color:#14161f;background:var(--gold);border-radius:3px;padding:0 4px}
+.bar{position:relative;height:13px;margin-top:3px;background:#050c14;border:1px solid #2c4c5c;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;transition:width .12s}.bar b{position:absolute;inset:0;text-align:center;font-size:10px;line-height:13px;text-shadow:0 1px 2px #000,0 0 2px #000}
+.hp i{background:linear-gradient(#ff5a6a,#c01c40)}.info .st{height:4px}.st i{background:#e8b64c}
+#target{left:50%;top:10px;width:230px;transform:translateX(-50%);border-color:#ff4d5e}#target header{justify-content:center}
+button{font:inherit;color:var(--text);cursor:pointer;touch-action:none}button:disabled{opacity:.4;cursor:default}
+#attrBtn{position:fixed;left:10px;top:78px;padding:4px 11px;background:var(--orb);border:2px solid var(--edge)}#attrBtn.hot{border-color:var(--gold);color:var(--gold)}
+#attrs{left:10px;top:110px;width:130px;display:none}#attrs.open{display:block}#attrs div{display:flex;justify-content:space-between;margin-top:3px}
+#attrs button{width:24px;background:#050c14;border:1px solid var(--gold);border-radius:3px}
+#quest{right:10px;top:10px;width:220px}#questHead{all:unset;display:block;cursor:pointer;color:var(--gold);letter-spacing:.06em;width:100%}
+#quest ul{list-style:none;margin:5px 0 0;padding:0}#quest li{margin-top:3px}#quest li:before{content:"◇ ";color:var(--gold)}#quest li.ok{color:#8fd99a}#quest li.ok:before{content:"◆ ";color:#8fd99a}#quest.closed ul{display:none}
+.dock{position:fixed;display:flex;gap:8px;pointer-events:none}.dock>*{pointer-events:auto}
+#quick{left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%)}
+#actions{gap:6px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
+.slot{position:relative;width:50px;height:50px;padding:0;background:var(--metal);border:2px solid var(--edge);border-radius:11px;box-shadow:0 0 0 2px #050c14,inset 0 0 8px #000a}
+#actions .slot{background:var(--orb);border-radius:50%}
+.slot:active{border-color:var(--gold);transform:scale(.95)}.slot canvas{margin:auto;pointer-events:none}
+.slot:after{content:"";position:absolute;inset:0;border-radius:inherit;background:conic-gradient(#05070bcc var(--cd,0%),transparent 0);pointer-events:none}
+.slot kbd{position:absolute;left:3px;top:1px;font:700 10px Trebuchet MS;color:var(--gold);z-index:1}.slot em{position:absolute;right:3px;bottom:1px;font-style:normal;text-shadow:0 1px 2px #000;z-index:1}
+#bNext span{font-size:11px}
+.nm{position:absolute;left:50%;bottom:100%;transform:translateX(-50%);margin-bottom:3px;font-size:10px;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 3px #000;pointer-events:none}.touch .nm{display:none}
+#joy{display:none;position:fixed;left:18px;bottom:calc(18px + env(safe-area-inset-bottom));width:116px;height:116px;border-radius:50%;background:#0a1b28aa;border:2px solid var(--edge);touch-action:none}
+#joy i{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:var(--metal);border:2px solid var(--gold);pointer-events:none}
+/* toque: joystick à esquerda, leque de ações à direita */
+.touch #joy{display:block}.touch kbd{display:none}
+.touch #actions{display:block;width:184px;height:160px}.touch #actions .slot{position:absolute;border-radius:50%}
+.touch #bAtk{right:0;bottom:0;width:82px;height:82px;border-color:var(--gold)}.touch #bAtk canvas{width:46px;height:46px}
+.touch #bSkill{right:96px;bottom:4px;width:60px;height:60px}.touch #bDash{right:74px;bottom:76px;width:60px;height:60px}.touch #bNext{right:8px;bottom:100px}.touch #bCrush{right:142px;bottom:68px;width:58px;height:58px}
+@media (max-width:840px){body:not(.touch) #quick{left:38%}}
+@media (max-width:700px){#vitals{width:168px}#quest{width:160px}#target{top:128px;width:200px}}
+@media (orientation:portrait){.touch #quick{left:auto;right:12px;transform:none;bottom:calc(188px + env(safe-area-inset-bottom))}}
+@media (orientation:landscape) and (max-width:900px){.touch #quick{left:44%}}
+</style>
+<body>
+<canvas id="game"></canvas>
+<div id="vitals" class="panel"></div>
+<button id="attrBtn" class="panel">Atributos</button><div id="attrs" class="panel"></div>
+<div id="target" class="panel" hidden></div>
+<div id="quest" class="panel"><button id="questHead">MISSÃO: O PRIMEIRO TOMO</button><ul id="questBody"></ul></div>
+<div id="joy"><i></i></div>
+<div id="quick" class="dock"></div>
+<div id="actions" class="dock"></div>
+<script src="js/engine.js"></script><script src="js/render.js"></script><script src="js/character.js"></script><script src="js/pixelhero.js"></script>
+<script src="js/entities.js"></script><script src="js/systems.js"></script><script src="js/controls.js"></script><script src="js/ui.js"></script>
+</body></html>
