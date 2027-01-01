@@ -1,7 +1,7 @@
 // Mapa em cores quentes do modo vivid. Só pinta por cima: o piso clássico continua igual no render.js.
 // Tudo entra nos chunks já cacheados (sem custo por frame) e sem ler pixels, então funciona também abrindo o arquivo direto.
 const Warm=(()=>{
-  const on=()=>VISUAL.mode==='vivid';
+  const on=()=>VISUAL.mode==='vivid'&&VISUAL.scene==='warm';
   // gerador próprio: não mexe na sequência aleatória do cenário
   let seed=4242;const rnd=(a=0,b=1)=>a+(seed=(seed*48271)%2147483647)/2147483647*(b-a);
   const one=list=>list[Math.floor(rnd(0,list.length))%list.length];

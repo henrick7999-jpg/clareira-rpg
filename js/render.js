@@ -85,7 +85,7 @@ const ASSETS={img:{},missing:[],
 // --- Câmera: zoom configurável em torno do centro da tela. Mude CAMERA.zoom aqui ou chame CAMERA.set(1.25) ---
 const CAMERA={zoom:1,min:.8,max:1.3,
   // passos em que um chunk de 256px continua com largura inteira em pixels físicos
-  snap(z){const u=256*Math.min(2,devicePixelRatio||1);return Math.round(clamp(z,this.min,this.max)*u)/u;},
+  snap(z){const u=256*Math.min(2,devicePixelRatio||1);return clamp(Math.round(clamp(z,this.min,this.max)*u),Math.ceil(this.min*u),Math.floor(this.max*u))/u;}, // nunca passa do limite
   set(z){const next=this.snap(z);if(next===this.zoom)return this.zoom;this.zoom=next;Scenery.rechunk();return next;},
   apply(c,z=this.zoom){if(z===1)return;const x=G.w/2,y=G.h/2;c.translate(x,y);c.scale(z,z);c.translate(-x,-y);},
   // retângulo visível, nas coordenadas anteriores ao zoom (para não desenhar o que está fora)
@@ -474,9 +474,14 @@ const Scenery={props:[],chunks:[],motes:[],lights:[],backdrop:null,shade:null,
 //  dirs:{down,side,up: deslocamento de linha; opcionais downSide,upSide: diagonais olhando para a direita};
 //  attackSplit (opcional): quadros de [preparo, corte, recuperação], somando frames.attack; fps (opcional): {idle}; glow (opcional): [linha][coluna] = [x,y] do brilho da arma}
 // "side" é desenhado olhando para a direita; para a esquerda o quadro é espelhado.
+// "cols" (opcional): animação com mais quadros que isso continua na linha de baixo (cada direção ocupa linhas seguidas)
+function sheetCell(sheet,anim,dir,frame){
+  const n=sheet.frames[anim],f=frame%n,cols=sheet.cols||n,span=Math.ceil(n/cols);
+  return [f%cols,sheet.rows[anim]+(sheet.dirs[dir]??sheet.dirs.side)*span+Math.floor(f/cols)];
+}
 function drawSheet(c,sheet,anim,dir,frame,x,y,flip,tint){
-  const {fw,fh,ax,ay,scale}=sheet,row=sheet.rows[anim]+(sheet.dirs[dir]??sheet.dirs.side),col=frame%sheet.frames[anim];
-  const img=tint?tintSheet(sheet,tint):sheet.img,smooth=c.imageSmoothingEnabled;
+  const {fw,fh,ax,ay,scale}=sheet,[col,row]=sheetCell(sheet,anim,dir,frame);
+  const img=tint&&!sheet.ribbons?tintSheet(sheet,tint):sheet.img,smooth=c.imageSmoothingEnabled;
   if(sheet.ribbons){Vivid.blit(c,img,col*fw,row*fh,fw,fh,x,y,-ax*scale,-ay*scale,scale,flip,tint);return;}
   c.save();c.imageSmoothingEnabled=false;c.translate(Math.round(x),Math.round(y));if(flip)c.scale(-1,1);
   c.drawImage(img,col*fw,row*fh,fw,fh,-ax*scale,-ay*scale,fw*scale,fh*scale);c.restore();c.imageSmoothingEnabled=smooth;
@@ -491,7 +496,7 @@ function flexLayer(i,w,h){const k=FLEX[i];if(k&&k.width===w&&k.height===h){k.get
 function drawSheetFlex(c,sheet,anim,dir,frame,x,y,flip,tint,fx){
   const {fw,fh,ax,ay,scale}=sheet,pad=8,w=fw+pad*2,h=fh+pad*2;
   if(!Math.round(fx.torso)&&!Math.round(fx.drag)&&fx.legs>.985){drawSheet(c,sheet,anim,dir,frame,x,y,flip,tint);return;}
-  const img=tint?tintSheet(sheet,tint):sheet.img,sx=frame%sheet.frames[anim]*fw,sy=(sheet.rows[anim]+(sheet.dirs[dir]??sheet.dirs.side))*fh;
+  const img=tint&&!sheet.ribbons?tintSheet(sheet,tint):sheet.img,[col,row]=sheetCell(sheet,anim,dir,frame),sx=col*fw,sy=row*fh;
   // 1) linhas: ombros atrasam, pernas abrem conforme o passo
   const a=flexLayer(0,w,h),g=a.getContext('2d'),ankle=ay-Math.round(fh*.1);
   for(let v=0;v<fh;){const s=flexLeg(sheet,fx,v+1),m=flexRow(sheet,fx,v+1);let n=2; // linhas iguais seguem num bloco só
@@ -517,7 +522,8 @@ function tintSheet(sheet,color){
 function loadSheet(url,meta,onReady){
   const img=new Image();
   img.onload=()=>{
-    const cols=Math.max(...Object.values(meta.frames)),rows=Math.max(...Object.values(meta.rows))+Math.max(...Object.values(meta.dirs))+1;
+    const cols=meta.cols||Math.max(...Object.values(meta.frames)),last=Math.max(...Object.values(meta.dirs))+1;
+    const rows=Math.max(...Object.entries(meta.rows).map(([anim,row])=>row+last*Math.ceil(meta.frames[anim]/cols)));
     if(img.width<cols*meta.fw||img.height<rows*meta.fh){console.warn(`Sprite sheet ${url}: esperado pelo menos ${cols*meta.fw}x${rows*meta.fh}px`);return;}
     onReady({...meta,img,tints:null});
   };
@@ -579,7 +585,7 @@ function drawSpin(c,f,k){
   const grow=.45+.55*(1-(1-Math.min(1,k*1.7))**3),fade=Math.min(1,(1-k)*1.8);
   const arc=(r,h,a0,a1,n=3)=>{for(let i=0;i<=n;i++){const a=lerp(a0,a1,i/n),p=toScreen(f.x+Math.cos(a)*r,f.z+Math.sin(a)*r,h);i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y);}};
   c.lineCap=c.lineJoin='round';
-  for(const [dr,h,col,wd,lag] of [[1,16,'#1f6fd0',36,0],[.8,30,'#55d8ff',24,.9],[.6,44,'#dffbff',11,1.9]]){
+  for(const [dr,h,col,wd,lag] of Vivid.on?[[1,16,'#a9c0f4',34,0],[.8,30,'#e4eeff',20,.9],[.6,44,'#ffffff',9,1.9]]:[[1,16,'#1f6fd0',36,0],[.8,30,'#55d8ff',24,.9],[.6,44,'#dffbff',11,1.9]]){
     const head=k*9+lag,span=4.6*Math.min(1,k*3),r=f.r*dr*grow;
     for(let seg=0;seg<8;seg++){ // gradiente ao longo do arco: cauda fraca, ponta forte
       const a0=head-span*(1-seg/8),a1=head-span*(1-(seg+1.15)/8),w=wd*(seg+1)/8;
@@ -633,6 +639,19 @@ function slashFx(x,z,a,r,full,color,dir=1){addFx({x,z,a,r,full,color,dir,t:0,lif
 function textFx(x,z,txt,color,size=18){addFx({x:x+(Math.random()-.5)*20,z,txt,color,size,vx:(Math.random()-.5)*70,vy:230+Math.random()*50,t:0,life:.9});}
 // faíscas/pedras que saltam do chão (impactos)
 function burstFx(x,z,r,color){addFx({x,z,r,color,burst:Array.from({length:14},()=>({a:Math.random()*7,d:Math.random(),s:2+Math.random()*4})),t:0,life:.45});}
+// corte do modo vivo: clarão branco afinado, halo na cor do golpe e dois fios de vento atrás
+function drawSweep(c,f,k){
+  const span=f.full?6.28:2.9,head=1-(1-Math.min(1,k*2.4))**3,tail=Math.min(head,k*k*.95),fade=1-k*k;
+  const at=(u,r)=>{const a=f.a+f.dir*span*(lerp(tail,head,u)-.5);return toScreen(f.x+Math.cos(a)*r,f.z+Math.sin(a)*r,30);};
+  c.lineCap='round';
+  for(const [wd,col,al,out,add] of [[46,f.color,.4,6,1],[30,'#5f78c8',.35,2,0],[22,'#eef4ff',.85,1,0],[9,'#ffffff',1,0,0]]){
+    c.globalCompositeOperation=add?'lighter':'source-over';c.beginPath();
+    for(let n=0;n<=48;n++){const i=n<=24?n:48-n,u=i/24,p=at(u,f.r+6+out-(n<=24?0:wd*Math.sin(Math.PI*Math.pow(u,1.7)*.94)));n?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y);}
+    c.globalAlpha=al*fade;c.fillStyle=col;c.fill();
+  }
+  for(const [dr,lag,w] of [[14,.16,1.8],[-26,.3,1.3]]){c.beginPath();for(let i=0;i<=16;i++){const p=at(lerp(-lag,.9,i/16),f.r+dr+k*10);i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y);}c.globalAlpha=fade*.7;c.lineWidth=w;c.strokeStyle='#ffffff';c.stroke();}
+  const tip=at(1,f.r);glow(c,tip.x,tip.y,34,f.color,fade*.8);
+}
 function drawFx(c,dt){
   let n=0;for(const f of G.fx)if((f.t+=dt)<f.life)G.fx[n++]=f;G.fx.length=n; // compacta sem alocar
   Scenery.drawAir(c);
@@ -645,11 +664,13 @@ function drawFx(c,dt){
     else if(f.gust)drawGust(c,f,k);
     else if(f.flash)drawFlash(c,f,k);
     else if(f.txt){const DRAG=5,u=(1-Math.exp(-DRAG*f.t))/DRAG,s=toScreen(f.x,f.z,80+f.vy*u),pop=1+Math.max(0,1-f.t*9)*.7;
-      c.globalAlpha=clamp((1-k)/.4,0,1);c.translate(s.x+f.vx*u,s.y);c.scale(pop,pop);c.font=`900 ${f.size}px Trebuchet MS`;c.textAlign='center';c.lineJoin='round';c.lineWidth=4.5;c.strokeStyle=INK;c.strokeText(f.txt,0,0);c.fillStyle=f.color;c.fillText(f.txt,0,0);}
+      c.globalAlpha=clamp((1-k)/.4,0,1);c.translate(s.x+f.vx*u,s.y);c.scale(pop/CAMERA.zoom,pop/CAMERA.zoom); // número com o mesmo tamanho na tela em qualquer zoom
+      c.font=`900 ${f.size}px Trebuchet MS`;c.textAlign='center';c.lineJoin='round';c.lineWidth=4.5;c.strokeStyle=INK;c.strokeText(f.txt,0,0);c.fillStyle=f.color;c.fillText(f.txt,0,0);}
     else if(f.burst){c.globalAlpha=1-k;
       // onda de choque no chão
       const o=toScreen(f.x,f.z),w=f.r*(.7+k*.45);c.beginPath();c.ellipse(o.x,o.y,w,w/2,0,0,7);c.lineWidth=5*(1-k);c.strokeStyle=f.color;c.stroke();
       for(const p of f.burst){const d=f.r*p.d*(.4+k),s=toScreen(f.x+Math.cos(p.a)*d,f.z+Math.sin(p.a)*d,Math.sin(k*Math.PI)*30*(1-p.d*.5));blob(c,s.x,s.y,p.s,p.s*.8,f.color,1.5);}}
+    else if(Vivid.on)drawSweep(c,f,k);
     else{const span=f.full?6.28:2.6,head=1-(1-Math.min(1,k*2.2))**3,tail=k*k*.8;
       // crescente afinado: camada = [largura, cor, opacidade, brilho]
       for(const [wd,col,al,glow,out=0] of [[50,'#0b1330',.6,0,4],[40,f.color,.45,16],[26,f.color,.85,8],[10,'#fff',1,4]]){

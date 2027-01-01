@@ -2,16 +2,26 @@
 // O "classic" é o renderizador antigo, sem nenhuma mudança: basta trocar o modo (V ou painel Atributos).
 const COMBAT={hold:5,sheathe:.45,draw:.18,emote:1.6};
 const VISUAL={mode:(()=>{try{return new URLSearchParams(location.search).get('visual')||localStorage.getItem('visualMode')||'vivid';}catch(e){return 'vivid';}})()==='classic'?'classic':'vivid'};
-const Vivid={sheets:{m:{},f:{}},
+// herói do modo vivo: '3d' (renderizado de um modelo, ver tools/) ou 'painted' (o anterior). H ou painel Atributos
+VISUAL.hero=(()=>{try{return new URLSearchParams(location.search).get('hero')||localStorage.getItem('heroLook')||'3d';}catch(e){return '3d';}})()==='painted'?'painted':'3d';
+const Vivid={sheets:{m:{},f:{}},sheets3d:{m:{},f:{}},
   get on(){return VISUAL.mode==='vivid';},
+  setHero(look){
+    VISUAL.hero=look==='painted'?'painted':'3d';try{localStorage.setItem('heroLook',VISUAL.hero);}catch(e){}
+    hero.prev=hero.shown=null;this.tails=null;
+  },
+  toggleHero(){this.setHero(VISUAL.hero==='3d'?'painted':'3d');},
   // sem as duas folhas da variante, o jogo continua no clássico
   ready(h){const s=this.sheets[h.gender];return this.on&&!!s.combat&&!!s.calm;},
   armed(h){return h.combatT>0||!!h.atk||!!h.crush||h.spin>0;},
   sheet(h){
     if(!this.ready(h))return null;const s=this.sheets[h.gender];
-    if(h.dying)return s.combat;
-    return this.armed(h)&&!(h.drawT>0&&!h.atk&&!h.crush&&h.spin<=0)?s.combat:s.calm;
+    const d=VISUAL.hero==='3d'?this.look3d(h.gender):s; // enquanto as duas folhas 3D não chegam, fica o pintado
+    if(h.dying)return d.combat;
+    return this.armed(h)&&!(h.drawT>0&&!h.atk&&!h.crush&&h.spin<=0)?d.combat:d.calm;
   },
+  // as folhas 3D são grandes: cada variante só é carregada quando aparece
+  look3d(g){const s=this.sheets3d[g];if(!s.asked){s.asked=true;load3d(g);}return s.combat&&s.calm?s:this.sheets[g];},
   // troca o quadro por "guardando", "sacando" ou "gesto" quando for o caso
   pose(h,p){
     const sh=h.sheet;if(!sh.frames.sheathe)return p;
@@ -28,7 +38,7 @@ const Vivid={sheets:{m:{},f:{}},
   },
   setMode(mode){
     VISUAL.mode=mode==='classic'?'classic':'vivid';try{localStorage.setItem('visualMode',VISUAL.mode);}catch(e){}
-    hero.prev=hero.shown=null;hero.emoteT=hero.sheatheT=hero.drawT=0;this.tails=null;this.filter();Warm.apply();
+    hero.prev=hero.shown=null;hero.emoteT=hero.sheatheT=hero.drawT=0;this.tails=null;this.filter();Warm.apply();Lush.apply();
   },
   toggle(){this.setMode(this.on?'classic':'vivid');},
   // realce leve de cor e contraste no canvas (não lava: sobe os dois juntos)
@@ -41,6 +51,7 @@ const Vivid={sheets:{m:{},f:{}},
     return {knot:pt(a[0],a[1]),belt:pt(a[2],a[3])};
   },
   sim(h,p,o){
+    if(!h.sheet.anchors)return; // a folha 3D não tem fitas soltas
     const a=this.anchor(h,p,o);if(!a)return;
     const dt=clamp(G.t-this.at,0,.04);this.at=G.t;
     const wx=h.x-o.x,wy=h.z/2-o.y,defs=[['belt',-2,5,4,2.6],['belt',2,4,3.4,2.2]];
@@ -50,15 +61,22 @@ const Vivid={sheets:{m:{},f:{}},
       const root={x:a[key].x+wx+off,y:a[key].y+wy};
       let t=this.tails[i];
       if(!t||Math.hypot(t.pts[0].x-root.x,t.pts[0].y-root.y)>60)t=this.tails[i]={key,width,pts:Array.from({length:n},(_,k)=>({x:root.x,y:root.y+k*len,px:root.x,py:root.y+k*len}))};
+      const from={x:t.pts[0].x,y:t.pts[0].y};
       t.pts[0].x=root.x;t.pts[0].y=root.y;
       if(!dt)return;
-      for(let k=1;k<n;k++){
-        const q=t.pts[k],vx=(q.x-q.px)*.9,vy=(q.y-q.py)*.9;q.px=q.x;q.py=q.y;
-        q.x+=vx+Math.sin(G.t*2.3+k*.9+i*2)*3*dt;q.y+=vy+520*dt*dt;
-      }
-      for(let pass=0;pass<2;pass++)for(let k=1;k<n;k++){
-        const q=t.pts[k],r=t.pts[k-1],dx=q.x-r.x,dy=q.y-r.y,l=Math.hypot(dx,dy)||1;q.x=r.x+dx/l*len;q.y=r.y+dy/l*len;
-        q.y=Math.min(q.y,h.z/2-3); // não entra no chão
+      // subpassos de no máximo 1/120 s: o balanço é o mesmo em 30, 60 ou 144 quadros por segundo
+      const steps=Math.ceil(dt*120-.01)||1,s=dt/steps,prevS=t.s||s,damping=Math.pow(.9,s*60)*s/prevS;t.s=s;
+      for(let j=1;j<=steps;j++){
+        t.pts[0].x=lerp(from.x,root.x,j/steps);t.pts[0].y=lerp(from.y,root.y,j/steps);
+        const at=G.t-dt+j*s,carry=j===1?damping:Math.pow(.9,s*60);
+        for(let k=1;k<n;k++){
+          const q=t.pts[k],vx=(q.x-q.px)*carry,vy=(q.y-q.py)*carry;q.px=q.x;q.py=q.y;
+          q.x+=vx+Math.sin(at*2.3+k*.9+i*2)*3*s;q.y+=vy+520*s*s;
+        }
+        for(let pass=0;pass<2;pass++)for(let k=1;k<n;k++){
+          const q=t.pts[k],r=t.pts[k-1],dx=q.x-r.x,dy=q.y-r.y,l=Math.hypot(dx,dy)||1;q.x=r.x+dx/l*len;q.y=r.y+dy/l*len;
+          q.y=Math.min(q.y,h.z/2-3); // não entra no chão
+        }
       }
     });
   },
@@ -89,7 +107,8 @@ const Vivid={sheets:{m:{},f:{}},
   blit(c,img,sx,sy,sw,sh,x,y,dx,dy,scale,flip,tint){
     const t=c.getTransform(),S=scale*Math.hypot(t.a,t.b),n=Math.max(1,Math.min(4,Math.ceil(S-.02))),W=sw*n,H=sh*n;
     const [art,g]=this.layer(0,W,H);g.drawImage(img,sx,sy,sw,sh,0,0,W,H);
-    if(!tint){ // luz sempre do alto/esquerda da TELA, também quando o quadro é espelhado
+    if(tint){g.globalCompositeOperation='source-in';g.fillStyle=tint;g.fillRect(0,0,W,H);} // pinta só este quadro: não guarda uma folha inteira por cor
+    else{ // luz sempre do alto/esquerda da TELA, também quando o quadro é espelhado
       const [rim,r]=this.layer(1,W,H),side=flip?-n:n,copy=k=>r.drawImage(art,0,0,W,H,side*k,n*k,W,H);
       r.drawImage(art,0,0,W,H,0,0,W,H);r.globalCompositeOperation='destination-out';copy(3);r.globalCompositeOperation='destination-in';copy(1);
       r.globalCompositeOperation='source-in';r.fillStyle='#ffdfae';r.fillRect(0,0,W,H);
@@ -113,4 +132,12 @@ for(const g of ['m','f']){
     rows:{idle:0,run:5,attack:10,death:15,deathF:20},frames:{idle:16,run:16,attack:16,death:10,deathF:10}},s=>Vivid.sheets[g].combat=s);
   loadSheet(`assets/${name}_vivid_calm.png`,{...base,anchors:VIVID_DATA[g].calm.anchors,
     rows:{idle:0,run:5,sheathe:10,emote:15},frames:{idle:16,run:16,sheathe:8,emote:16}},s=>Vivid.sheets[g].calm=s);
+}
+// herói 3D: quadros de 208px com os pés em (104,182), gerados por tools/hero3d_anim.py e hero3d_folha.py.
+// Calmo: espada nas costas. Combate: guarda com duas mãos e três golpes. "ribbons" liga o desenho suavizado; sem "anchors" não há fitas
+function load3d(g){
+  const name=g==='f'?'hero_f':'hero',base={cols:16,fw:208,fh:208,ax:104,ay:182,scale:.775,nameY:g==='f'?118:126,noSash:true,bakedBob:true,ribbons:true,dirs:HERO_SHEET_META.dirs,
+    attackSplit:[6,5,5],stride:1.9,strideDir:{side:1,downSide:.87,upSide:.87,down:.75,up:.75},sway:{torso:0,drag:0,roll:0,stiff:1},slash:{size:g==='f'?.95:1.05,color:'#ffd9a8'}};
+  loadSheet(`assets/${name}_3d_calm.webp`,{...base,fps:{idle:6},rows:{idle:0,run:5,sheathe:15,emote:20},frames:{idle:16,run:32,sheathe:8,emote:16}},s=>Vivid.sheets3d[g].calm=s);
+  loadSheet(`assets/${name}_3d_combat.webp`,{...base,fps:{idle:10},rows:{idle:0,run:5,attack:15,attack2:20,attack3:25,death:30},frames:{idle:16,run:32,attack:16,attack2:16,attack3:16,death:12}},s=>Vivid.sheets3d[g].combat=s);
 }

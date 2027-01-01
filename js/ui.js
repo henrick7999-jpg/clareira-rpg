@@ -35,10 +35,10 @@ function toggleGender(){if(!hero.dying)hero.setGender(hero.gender==='f'?'m':'f')
 press('genderBtn',toggleGender);
 press('questHead',()=>$('quest').classList.toggle('closed'));
 if(innerWidth<700||innerHeight<500)$('quest').classList.add('closed');
-$('attrs').addEventListener('pointerdown',e=>{e.preventDefault();if(e.target.dataset.k)hero.spend(e.target.dataset.k);if(e.target.dataset.vis)Vivid.toggle();});
+$('attrs').addEventListener('pointerdown',e=>{e.preventDefault();if(e.target.dataset.k)hero.spend(e.target.dataset.k);if(e.target.dataset.vis)Vivid.toggle();if(e.target.dataset.hero)Vivid.toggleHero();if(e.target.dataset.scene)Lush.toggle();});
 // gesto (B no teclado, toque no retrato no celular) e estilo visual (V): teclas que o jogo não usava
 press('vitals',()=>Vivid.emote(hero));
-addEventListener('keydown',e=>{if(e.repeat||Stage.busy)return;if(e.code==='KeyB')Vivid.emote(hero);if(e.code==='KeyV')Vivid.toggle();});
+addEventListener('keydown',e=>{if(e.repeat||Stage.busy)return;if(e.code==='KeyB')Vivid.emote(hero);if(e.code==='KeyV')Vivid.toggle();if(e.code==='KeyH')Vivid.toggleHero();});
 
 // só toca no DOM quando o valor muda
 const cache={};
@@ -53,9 +53,10 @@ function ui(){
       `<header><strong>Vigia</strong>${boost?`<span class="buff">Boost ${boost}s</span>`:`<small>XP ${hero.xp}/${hero.nextXp}</small>`}</header>`+
       bar('hp',hp,hero.maxHp,`${hp}/${hero.maxHp}`)+`<div class="bar st" title="Stamina ${hero.stamina}/100"><i style="width:${hero.stamina}%"></i></div></div>`;});
   set('attrBtn',hero.points,el=>{el.textContent=hero.points?`Atributos +${hero.points}`:'Atributos';el.classList.toggle('hot',!!hero.points);});
-  set('attrs',JSON.stringify([hero.attr,hero.points,VISUAL.mode]),el=>{
+  set('attrs',JSON.stringify([hero.attr,hero.points,VISUAL.mode,VISUAL.hero,VISUAL.scene]),el=>{
     el.innerHTML=`<small>Pontos: ${hero.points}</small>`+Object.entries(hero.attr).map(([k,v])=>`<div><span>${k} ${v}</span><button data-k="${k}" ${hero.points?'':'disabled'}>+</button></div>`).join('')+
-      `<button data-vis="1" style="width:100%;margin-top:7px" title="Trocar estilo visual (V)">Visual: ${Vivid.on?'Vivo':'Clássico'}</button>`;});
+      `<button data-vis="1" style="width:100%;margin-top:7px" title="Trocar estilo visual (V)">Visual: ${Vivid.on?'Vivo':'Clássico'}</button>`+
+      (Vivid.on?`<button data-hero="1" style="width:100%;margin-top:7px" title="Trocar o herói (H)">Herói: ${VISUAL.hero==='3d'?'3D':'Pintado'}</button><button data-scene="1" style="width:100%;margin-top:7px" title="Trocar o cenário">Cenário: ${VISUAL.scene==='lush'?'Bosque':'Quente'}</button>`:'');});
   set('genderBtn',hero.gender,el=>{el.textContent=hero.gender==='f'?'♀ Feminino':'♂ Masculino';});
   const left=Stage.mobs.filter(m=>m.alive).length,done=Stage.state==='done';
   set('stage',[Stage.n,Stage.state,left].join(),el=>{

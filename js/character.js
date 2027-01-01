@@ -134,12 +134,12 @@ class Hero{
     if(d.t>=DEATH.dur)this.finishDeath();
   }
   drawDeath(c,o){
-    const d=this.dying,sh=this.sheet,k=Math.min(1,d.t/DEATH.anim),p=facing(this.face,null,sh.dirs),n=sh.frames[d.anim];
+    const d=this.dying,sh=this.sheet,k=Math.min(1,d.t/DEATH.anim),p=facing(this.face,null,sh.dirs),fall=sh.frames[d.anim]?d.anim:'death',n=sh.frames[fall];
     const a=clamp((DEATH.dur-d.t)/DEATH.fade,0,1);
     for(const q of this.dust){const s=toScreen(q.x,q.z,q.t*14),m=q.t/.5;c.globalAlpha=.5*(1-m);blob(c,s.x,s.y,q.r*(1+m*1.6),q.r*(.8+m),'#c9b8a0',0);}
     c.save();c.globalAlpha=a;shadow(c,o.x,o.y,21+k*14);
     const draw=tint=>{
-      if(n)drawSheet(c,sh,d.anim,p.dir,Math.min(n-1,Math.floor(k*n)),o.x,o.y,p.flip,tint);
+      if(n)drawSheet(c,sh,fall,p.dir,Math.min(n-1,Math.floor(k*n)),o.x,o.y,p.flip,tint);
       else{c.save();c.translate(o.x,o.y);c.rotate((p.flip?1:-1)*(d.anim==='death'?1:-1)*k*k*1.45);drawSheet(c,sh,'idle',p.dir,0,0,0,p.flip,tint);c.restore();} // folha sem quadros de queda
     };
     draw();if(this.hurt>0){c.globalAlpha=a*clamp(this.hurt*4,0,.85);draw('#ffffff');}
@@ -320,10 +320,12 @@ class Hero{
     // quadro de um trecho do ataque (0 preparo, 1 corte, 2 recuperação), k de 0 a 1 dentro dele
     const part=(i,k)=>split.slice(0,i).reduce((s,v)=>s+v,0)+Math.min(split[i]-1,Math.max(0,Math.floor(k*split[i])));
     let face=this.face,anim='idle',frame=Math.floor(G.t*(sh.fps?.idle||2))%n.idle;
-    if(this.crush){anim='attack';frame=part(0,this.crush.t/PHYS.crushWind);}
-    else if(this.crushPose>0){anim='attack';frame=part(2,1-this.crushPose/.2);}
+    // folhas com um desenho por golpe: o Armor Crush usa o mais pesado (de cima para baixo)
+    const swing=i=>n['attack'+i]?'attack'+i:'attack';
+    if(this.crush){anim=swing(3);frame=part(0,this.crush.t/PHYS.crushWind);}
+    else if(this.crushPose>0){anim=swing(3);frame=part(2,1-this.crushPose/.2);}
     else if(this.spin>0){face+=(1-this.spin/SPIN)*6.283;anim='attack';frame=part(1,0);}
-    else if(this.atk){const [w,s,r]=COMBO[this.atk.i].t.map(v=>v/this.speed),t=this.atk.t;anim='attack';frame=t<w?part(0,t/w):t<w+s?part(1,(t-w)/s):part(2,(t-w-s)/r);}
+    else if(this.atk){const [w,s,r]=COMBO[this.atk.i].t.map(v=>v/this.speed),t=this.atk.t;anim=swing(this.atk.i+1);frame=t<w?part(0,t/w):t<w+s?part(1,(t-w)/s):part(2,(t-w-s)/r);}
     else if(this.walking){anim='run';frame=Math.floor(this.phase/6.283*n.run)%n.run;}
     return Vivid.pose(this,{anim,frame,...facing(face,this.spin>0?null:this.shown,sh.dirs)});
   }
@@ -343,7 +345,7 @@ class Hero{
     if(behind)this.drawSash(c);
     this.drawBladeFx(c,o,p);
     const mix=this.prev?this.blend/(this.blendT||.08):0; // pose anterior some por baixo da nova
-    if(mix>0){const q=this.prev;c.save();c.globalAlpha=mix;drawSheetFlex(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip,null,this.flex(q));c.restore();}
+    if(mix>0){const q=this.prev.anim==='run'&&p.anim==='run'?{...this.prev,frame:p.frame}:this.prev;c.save();c.globalAlpha=mix;drawSheetFlex(c,sh,q.anim,q.dir,q.frame,o.x,o.y,q.flip,null,this.flex(q));c.restore();}
     if(sh.ribbons){Vivid.sim(this,p,o);Vivid.ribbons(c,this,p,o,false);}
     c.save();c.globalAlpha*=1-mix*.5;this.drawBody(c,o,p);c.restore();
     if(sh.ribbons)Vivid.ribbons(c,this,p,o,true);

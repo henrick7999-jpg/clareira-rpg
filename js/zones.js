@@ -65,7 +65,8 @@ const Zones={
       shadow(c,p.x,p.y,11);poly(c,[[p.x-7,p.y],[p.x-5,p.y-50],[p.x,p.y-59],[p.x+5,p.y-50],[p.x+7,p.y]],'#6b7188',2);glow(c,p.x,p.y-44,20,e.dest.color,.8);blob(c,p.x,p.y-44,3.5,5,e.dest.color,1);}
     const west=e.dest.x<e.x,text=(west?'◀ ':'')+e.dest.name+(west?'':' ▶');
     c.save();c.font='900 13px Trebuchet MS';c.textAlign='center';c.lineJoin='round';c.lineWidth=4;c.strokeStyle=INK;
-    const top=toScreen(e.x,e.z-74).y-72;c.strokeText(text,s.x,top);c.fillStyle=e.dest.color;c.fillText(text,s.x,top);c.restore();
+    c.translate(s.x,toScreen(e.x,e.z-74).y-72);c.scale(1/CAMERA.zoom,1/CAMERA.zoom); // rótulo com o mesmo tamanho na tela
+    c.strokeText(text,0,0);c.fillStyle=e.dest.color;c.fillText(text,0,0);c.restore();
   },
   // aviso de entrada de zona
   drawBanner(c){
