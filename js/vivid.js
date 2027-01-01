@@ -2,12 +2,12 @@
 // O "classic" é o renderizador antigo, sem nenhuma mudança: basta trocar o modo (V ou painel Atributos).
 const COMBAT={hold:5,sheathe:.45,draw:.18,emote:1.6};
 const VISUAL={mode:(()=>{try{return new URLSearchParams(location.search).get('visual')||localStorage.getItem('visualMode')||'vivid';}catch(e){return 'vivid';}})()==='classic'?'classic':'vivid'};
-// herói do modo vivo: '3d' (renderizado de um modelo, ver tools/) ou 'painted' (o anterior). H ou painel Atributos
-VISUAL.hero=(()=>{try{return new URLSearchParams(location.search).get('hero')||localStorage.getItem('heroLook')||'3d';}catch(e){return '3d';}})()==='painted'?'painted':'3d';
+// herói do modo vivo: 'painted' (padrão) ou '3d' (renderizado de um modelo, ver tools/). H ou painel Atributos; não fica salvo
+VISUAL.hero=(()=>{try{return new URLSearchParams(location.search).get('hero');}catch(e){return null;}})()==='3d'?'3d':'painted';
 const Vivid={sheets:{m:{},f:{}},sheets3d:{m:{},f:{}},
   get on(){return VISUAL.mode==='vivid';},
   setHero(look){
-    VISUAL.hero=look==='painted'?'painted':'3d';try{localStorage.setItem('heroLook',VISUAL.hero);}catch(e){}
+    VISUAL.hero=look==='3d'?'3d':'painted';
     hero.prev=hero.shown=null;this.tails=null;
   },
   toggleHero(){this.setHero(VISUAL.hero==='3d'?'painted':'3d');},
@@ -127,11 +127,12 @@ const Vivid={sheets:{m:{},f:{}},sheets3d:{m:{},f:{}},
 Vivid.filter();
 for(const g of ['m','f']){
   const {url,glow:_,...own}=HERO_VARIANTS[g],name=g==='f'?'hero_f':'hero';
-  const base={...HERO_SHEET_META,...own,attackSplit:[6,5,5],slash:{...(own.slash||{size:1}),color:'#ffd9a8'},ribbons:true,strideDir:{side:1,downSide:.75,upSide:.75,down:.72,up:.72}};
+  const base={...HERO_SHEET_META,...own,attackSplit:[6,5,5],slash:{...(own.slash||{size:1}),color:'#ffd9a8'},ribbons:true,
+    cols:16,stride:1.9,strideX:undefined,strideDir:{side:1,downSide:.87,upSide:.87,down:.75,up:.75}}; // mesma passada longa do herói 3D: metade das passadas na mesma velocidade
   loadSheet(`assets/${name}_vivid.png`,{...base,glow:VIVID_DATA[g].combat.glow,anchors:VIVID_DATA[g].combat.anchors,
-    rows:{idle:0,run:5,attack:10,death:15,deathF:20},frames:{idle:16,run:16,attack:16,death:10,deathF:10}},s=>Vivid.sheets[g].combat=s);
+    rows:{idle:0,run:5,attack:15,death:20,deathF:25},frames:{idle:16,run:32,attack:16,death:10,deathF:10}},s=>Vivid.sheets[g].combat=s);
   loadSheet(`assets/${name}_vivid_calm.png`,{...base,anchors:VIVID_DATA[g].calm.anchors,
-    rows:{idle:0,run:5,sheathe:10,emote:15},frames:{idle:16,run:16,sheathe:8,emote:16}},s=>Vivid.sheets[g].calm=s);
+    rows:{idle:0,run:5,sheathe:15,emote:20},frames:{idle:16,run:32,sheathe:8,emote:16}},s=>Vivid.sheets[g].calm=s);
 }
 // herói 3D: quadros de 208px com os pés em (104,182), gerados por tools/hero3d_anim.py e hero3d_folha.py.
 // Calmo: espada nas costas. Combate: guarda com duas mãos e três golpes. "ribbons" liga o desenho suavizado; sem "anchors" não há fitas

@@ -36,14 +36,19 @@ const inside=e=>Math.abs(e.x)+Math.abs(e.z)<=G.R;
 const reset=(x,z)=>Object.assign(hero,{x,z,vx:0,vz:0,dest:null,target:null,engage:false,atk:null,crush:null,crushPose:0,spin:0,dash:0,combatT:0,walking:false,gait:0,lunge:null,stuck:0});
 run(300);
 check(Vivid.ready(hero)&&!!hero.sheet.ribbons,'folhas do herói carregadas (modo vivid)');
+check(VISUAL.hero==='painted'&&hero.sheet===Vivid.sheets[hero.gender].calm,'herói pintado é o padrão');
+Vivid.setHero('3d');
 for(const g of ['f','m']){hero.setGender(g);frame();const s=Vivid.sheets3d[g];
   check(!!s.calm&&!!s.combat&&hero.sheet===s.calm,'folhas 3D carregadas e em uso ('+g+')');
   hero.attack();frame();check(hero.sheet===s.combat,'atacar saca a espada ('+g+')');
   const seen=new Set();for(let i=0;i<90;i++){if(i%8===0)hero.attack();frame();seen.add(hero.pose().anim);}
   check(['attack','attack2','attack3'].every(k=>seen.has(k)),'sequência usa três golpes diferentes ('+g+')',[...seen].join(' '));
   hero.atk=null;hero.queued=false;run(60*6);check(hero.sheet===s.calm,'volta ao modo fora de combate ('+g+')');}
-Vivid.toggleHero();const painted=hero.sheet;Vivid.toggleHero();
-check(!!painted.anchors&&!hero.sheet.anchors,'troca entre herói 3D e pintado');
+const model=hero.sheet;Vivid.toggleHero();
+check(!!hero.sheet.anchors&&!model.anchors,'troca entre herói 3D e pintado');
+check(['stride','strideDir'].every(k=>JSON.stringify(hero.sheet[k])===JSON.stringify(model[k])),'pintado no mesmo ritmo de passada do 3D');
+for(const s of [Vivid.sheets.m.calm,Vivid.sheets.m.combat,Vivid.sheets.f.calm,Vivid.sheets.f.combat])for(const a in s.frames)for(const d in s.dirs)
+  if(s.anchors[s.rows[a]+s.dirs[d]]?.length!==s.frames[a])check(false,'âncoras das fitas',a+' '+d);
 const solids=G.solids.length,things=Scenery.props.length,old=VISUAL.scene;Lush.toggle();const warmSolids=G.solids.length,extra=Scenery.props.filter(p=>p.reed).length;Lush.toggle();
 check(old==='lush'&&!extra&&warmSolids===solids-9&&G.solids.length===solids&&Scenery.props.length===things,'troca de cenário devolve os mesmos itens e obstáculos',solids+' obstáculos');
 const cityCentre={x:0,z:40};collide(cityCentre,hero.r);check(Math.hypot(cityCentre.x,cityCentre.z-40)<1,'ponto de retorno livre de obstáculos');
